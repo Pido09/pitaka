@@ -2319,7 +2319,7 @@ async function push(force){
   if (!state.updated){ state.updated = Date.now(); saveLocal(); }
   try {
     const j = await api("save", {updated:state.updated, base:sync.base||0, force:!!force, state, view:sheetView()});
-    if (!j.ok && j.error==="conflict") { showConflict(j.updated); return; }
+    if (!j.ok && j.error==="conflict") { resolveConflict(); return; }
     if (!j.ok) throw new Error(j.error);
     sync.dirty = false; sync.base = state.updated; sync.last = Date.now(); saveSync(); setSync("Synced", "ok");
   } catch(e){ setSync(navigator.onLine ? "Sync failed, saved" : "Offline, saved", ""); }
@@ -2332,7 +2332,7 @@ async function pull(){
   try {
     const j = await api("load"); if (!j.ok) throw new Error(j.error);
     const remoteNewer = j.state && j.updated > (sync.base||0);
-    if (remoteNewer && sync.dirty && sync.base) { showConflict(j.updated); return; }
+    if (remoteNewer && sync.dirty && sync.base) { resolveConflict(j); return; }
     if (remoteNewer && (!sync.dirty || !sync.base) && j.updated >= (state.updated||0)) {
       state = migrate(j.state); saveLocal(); applyPrefs(); render();
       sync.base = j.updated; sync.dirty = false; sync.last = Date.now(); saveSync(); setSync("Synced", "ok");
@@ -2341,7 +2341,37 @@ async function pull(){
   } catch(e){ setSync(String(e.message)==="bad_token" ? "Wrong token" : "Sync failed, saved", ""); }
   if (typeof syncSettingsUI === "function") syncSettingsUI();
 }
-/* two versions changed since the last sync: ask, never overwrite silently */
+/* Two versions changed since the last sync: keep whichever was changed most recently,
+   without asking. The other version is kept as a backup and the toast offers Undo. */
+const CONFLICT_BACKUP_KEY = "pitaka-conflict-backup";
+async function resolveConflict(remote){
+  if (conflictOpen) return; conflictOpen = true;
+  try {
+    if (!remote) { remote = await api("load"); if (!remote.ok) throw new Error(remote.error); }
+    if (!remote.state) { await push(true); return; }          // nothing in the Sheet yet: just save this phone
+    const phoneAt = state.updated || 0, sheetAt = remote.updated || 0;
+    const fmt = t => new Date(t).toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+    if (phoneAt >= sheetAt) {
+      const sheetCopy = JSON.stringify(remote.state);
+      try { localStorage.setItem(CONFLICT_BACKUP_KEY, JSON.stringify({kept:"phone", at:Date.now(), other:sheetCopy})); } catch {}
+      await push(true);
+      if (sync.dirty) throw new Error("save_failed");
+      toast(`Kept this phone’s newer changes (${fmt(phoneAt)})`, () => {
+        state = migrate(JSON.parse(sheetCopy)); save(); applyPrefs(); render(); toast("Switched to your Sheet’s version");
+      }, 10000);
+    } else {
+      const phoneCopy = snapshot();
+      try { localStorage.setItem(CONFLICT_BACKUP_KEY, JSON.stringify({kept:"sheet", at:Date.now(), other:phoneCopy})); } catch {}
+      state = migrate(remote.state); saveLocal(); applyPrefs(); render();
+      sync.base = sheetAt; sync.dirty = false; sync.last = Date.now(); saveSync(); setSync("Synced", "ok");
+      toast(`Loaded newer changes from your Sheet (${fmt(sheetAt)})`, () => {
+        state = migrate(JSON.parse(phoneCopy)); save(); applyPrefs(); render(); toast("This phone’s version is back");
+      }, 10000);
+    }
+  } catch(e){ setSync(navigator.onLine ? "Sync failed, saved" : "Offline, saved", ""); }
+  finally { conflictOpen = false; if (typeof syncSettingsUI === "function") syncSettingsUI(); }
+}
+/* (fallback) ask which version to keep */
 function showConflict(remoteUpdated){
   if (conflictOpen) return; conflictOpen = true;
   setTimeout(() => setSync("Needs your choice", ""), 50);
@@ -2833,10 +2863,10 @@ $("#m-next").onclick = () => { if (sumMonth < todayStr().slice(0,7)){ sumMonth =
 
 /* ---------- toast with undo ---------- */
 let toastTimer = null, undoFn = null;
-function toast(msg, undo){
+function toast(msg, undo, ms){
   const t = $("#toast"); $("#toast-msg").textContent = msg; undoFn = undo || null;
   $("#toast-undo").hidden = !undo; t.hidden = false; t.classList.remove("show"); void t.offsetWidth; t.classList.add("show");
-  clearTimeout(toastTimer); toastTimer = setTimeout(()=>{ t.hidden = true; undoFn = null; }, undo ? 6000 : 2600);
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>{ t.hidden = true; undoFn = null; }, ms || (undo ? 6000 : 2600));
 }
 $("#toast-undo").onclick = () => { if (undoFn){ undoFn(); undoFn = null; } $("#toast").hidden = true; };
 function snapshot(){ return JSON.stringify(state); }
