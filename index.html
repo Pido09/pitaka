@@ -1335,6 +1335,33 @@ button,a,[role="button"],input,select,label{touch-action:manipulation}
 .wc-sub{font-size:.66rem;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wcard:active{transform:scale(.98)}
 @container (max-width:150px){.wc-sub{display:none}}
+
+/* card designs */
+.wcard.st-waves::before{background:repeating-radial-gradient(circle at 115% 125%,rgba(255,255,255,.13) 0 2px,transparent 2.5px 16px),radial-gradient(90% 70% at 110% 110%,rgba(255,255,255,.12),transparent 60%)}
+.wcard.st-rings::before{background:repeating-radial-gradient(circle at 100% 0%,rgba(255,255,255,.14) 0 1.5px,transparent 2px 13px),linear-gradient(115deg,transparent 45%,rgba(255,255,255,.06) 46%,transparent 65%)}
+.wcard.st-lines::before{background:repeating-linear-gradient(135deg,rgba(255,255,255,.08) 0 9px,transparent 9px 20px)}
+.wcard.st-mesh::before{background:radial-gradient(60% 80% at 0% 0%,rgba(255,255,255,.26),transparent 60%),radial-gradient(70% 90% at 100% 100%,rgba(0,0,0,.35),transparent 60%),radial-gradient(45% 60% at 85% 15%,rgba(255,255,255,.18),transparent 70%)}
+.wcard.st-metal::before{background:repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 1px,transparent 1px 3px),linear-gradient(120deg,transparent 25%,rgba(255,255,255,.28) 45%,transparent 62%)}
+.wcard.st-plain::before{display:none}
+.wcard:not(.st-gradient):not(.st-mesh) .wc-deco{display:none}
+.wcard.st-photo{background-size:cover;background-position:center;--fg:#fff}
+.wcard.st-photo::before{background:linear-gradient(to top,rgba(0,0,0,.66) 0%,rgba(0,0,0,.18) 55%,rgba(0,0,0,0) 75%)}
+.wcard.st-photo .wc-deco,.wcard.st-photo .wc-chip{display:none}
+.wcard.st-photo .wc-bottom{text-shadow:0 1px 2px rgba(0,0,0,.5)}
+.wc-l4{margin-left:6px;opacity:.85;font-variant-numeric:tabular-nums;letter-spacing:.04em}
+/* network name sits next to the chip, top right, so it never competes with the amount */
+.wc-tr{display:flex;align-items:center;gap:6px;flex:none}
+.wc-net{font-size:.66rem;font-weight:800;font-style:italic;letter-spacing:.04em;opacity:.95;white-space:nowrap}
+.wcard.st-photo .wc-net{text-shadow:0 1px 2px rgba(0,0,0,.6)}
+@container (max-width:170px){.wc-net{font-size:.56rem}.wc-mark{font-size:min(.9rem,10cqi)}}
+.look-sub{font-size:.8rem;font-weight:600;color:var(--text-2);margin:var(--s-3) 0 6px}
+.style-chips{display:flex;flex-wrap:wrap;gap:6px}
+.style-chips button{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:7px 12px;font-size:.82rem;font-weight:600;color:var(--text);min-height:36px;position:relative}
+.style-chips button::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
+.style-chips button[aria-checked="true"]{border-color:var(--brand);background:color-mix(in oklch,var(--brand) 10%,var(--surface));color:var(--brand)}
+.art-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:var(--s-2)}
+.art-row .hint{flex-basis:100%;margin:0}
+.look-prev{width:200px}.look-prev .wcard{width:200px}
 @media (hover:hover){.wcard:hover{filter:brightness(1.06)}}
 .wcard:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 
@@ -2077,7 +2104,16 @@ button,a,[role="button"],input,select,label{touch-action:manipulation}
       <div class="look-row"><span id="a-look-prev" class="look-prev"></span>
         <div class="look-btns"><button type="button" class="btn sm" id="a-logo-btn">Upload logo</button><button type="button" class="btn sm" id="a-logo-del" hidden>Remove logo</button></div>
         <input type="file" id="a-logo-file" accept="image/*" hidden></div>
-      <div class="swatches" id="a-colors" role="radiogroup" aria-labelledby="a-look-label"></div>
+      <div class="look-sub" id="a-style-label">Design</div>
+      <div class="style-chips" id="a-styles" role="radiogroup" aria-labelledby="a-style-label"></div>
+      <div class="art-row" id="a-art-row" hidden><button type="button" class="btn sm" id="a-art-btn">Choose a photo of your card</button><button type="button" class="btn sm" id="a-art-del" hidden>Remove photo</button>
+        <input type="file" id="a-art-file" accept="image/*" hidden><p class="hint">Use a photo of the front of your card. It stays on this phone and isn’t synced. Cover the number if you like; only the picture is kept.</p></div>
+      <div class="look-sub" id="a-color-label">Colour</div>
+      <div class="swatches" id="a-colors" role="radiogroup" aria-labelledby="a-color-label"></div>
+      <div class="two" style="margin-top:var(--s-2)">
+        <div><label for="a-last4">Last 4 digits (optional)</label><input id="a-last4" inputmode="numeric" maxlength="4" placeholder="1234" autocomplete="off"></div>
+        <div><label for="a-net">Card network</label><select id="a-net"><option value="">None</option><option value="visa">Visa</option><option value="mastercard">Mastercard</option><option value="jcb">JCB</option><option value="amex">American Express</option><option value="unionpay">UnionPay</option></select></div>
+      </div>
       <p class="hint" id="a-look-hint">Tip: screenshot your bank app’s icon and upload it as the logo.</p></div>
 
     <div class="fieldset" data-for="savings td mp2">
@@ -2298,6 +2334,14 @@ function acctLook(a){
   return {c1:c, c2:darker(c), fg:"#fff", mark:""};
 }
 const lookVars = L => `--c1:${L.c1};--c2:${L.c2};--fg:${L.fg}`;
+/* Photos of your own cards: kept on this device only, so they never bloat the Sheet sync. */
+const ART_KEY = "pitaka-cardart";
+const artAll = () => { try { return JSON.parse(localStorage.getItem(ART_KEY)) || {}; } catch { return {}; } };
+const artGet = id => artAll()[id] || "";
+function artSet(id, data){ const m = artAll(); if (data) m[id] = data; else delete m[id];
+  try { localStorage.setItem(ART_KEY, JSON.stringify(m)); return true; } catch { toast("Not enough space on this phone for that photo."); return false; } }
+const CARD_STYLES = [["gradient","Gradient"],["waves","Waves"],["rings","Rings"],["lines","Lines"],["mesh","Mesh"],["metal","Metal"],["plain","Plain"],["photo","Your card photo"]];
+const NETWORKS = {"":"None", visa:"VISA", mastercard:"Mastercard", jcb:"JCB", amex:"AMEX", unionpay:"UnionPay"};
 /* small tile used in lists and pickers (card-shaped for cards and PayLater) */
 function acctTile(a, extra=""){
   const L = acctLook(a), card = isCredit(a) ? " is-card" : "";
@@ -2316,17 +2360,22 @@ function cardSub(a){
   if (r.today > 0) return `+${peso(r.today)} today`;
   return KIND[a.kind].label.toLowerCase() === a.name.trim().toLowerCase() ? "" : KIND[a.kind].label;
 }
-function walletCard(a){
+function walletCard(a, art){
   const L = acctLook(a), d = displayAmount(a), debt = isDebt(a);
+  art = art ?? artGet(a.id);
+  const style = a.cardStyle === "photo" && !art ? "gradient" : (a.cardStyle || "gradient");
+  const bg = style === "photo" ? `;background-image:url('${art}')` : "";
+  const net = a.network && NETWORKS[a.network] ? `<span class="wc-net">${esc(NETWORKS[a.network])}</span>` : "";
+  const l4 = /^\d{4}$/.test(a.last4 || "") ? `<span class="wc-l4">•••• ${a.last4}</span>` : "";
   const brandTop = a.logo ? `<img class="wc-logo" src="${esc(a.logo)}" alt="">` : L.mark ? `<span class="wc-mark">${esc(L.mark)}</span>` : `<span class="wc-ic">${icon(KIND[a.kind].icon)}</span>`;
   const showName = !L.mark || a.name.trim().toLowerCase() !== L.mark.toLowerCase();
   const deco = (L.mark || a.name || "?").trim().charAt(0).toUpperCase();
   const amt = debt ? d.text.replace("−","") : pesoShort(calc.res[a.id].value);
   const sub = cardSub(a);
-  return `<button class="wcard${debt?" is-debt":""}" data-open="${a.id}" style="${lookVars(L)}" aria-label="${esc(a.name)}, ${debt?"you owe":"balance"} ${esc(amt)}">
+  return `<button class="wcard st-${style}${debt?" is-debt":""}" data-open="${a.id}" style="${lookVars(L)}${bg}" aria-label="${esc(a.name)}, ${debt?"you owe":"balance"} ${esc(amt)}">
     <span class="wc-deco" aria-hidden="true">${esc(deco)}</span>
-    <span class="wc-top">${brandTop}<span class="wc-chip" aria-hidden="true"></span></span>
-    <span class="wc-bottom"><span class="wc-name">${esc(showName ? a.name : (a.kind==="invest" ? "Value" : "Balance"))}</span>
+    <span class="wc-top">${style === "photo" ? "<span></span>" : brandTop}<span class="wc-tr">${net}<span class="wc-chip" aria-hidden="true"></span></span></span>
+    <span class="wc-bottom"><span class="wc-name">${esc(showName || style === "photo" ? a.name : (a.kind==="invest" ? "Value" : "Balance"))}${l4}</span>
       <span class="wc-amt">${esc(amt)}</span>${sub ? `<span class="wc-sub">${esc(sub)}</span>` : ""}</span></button>`;
 }
 
@@ -2938,7 +2987,7 @@ function renderAccounts(){
   $("#acct-list").innerHTML = summary + GROUPS.map(g => {
     const list = state.accounts.filter(a=>KIND[a.kind].group===g); if (!list.length) return "";
     const tot = list.reduce((s,a)=>s+calc.res[a.id].value,0);
-    const body = asCards ? `<div class="wallet">${list.map(walletCard).join("")}</div>` : `<div class="list">${list.map(a=>acctRow(a,{showToday:true})).join("")}</div>`;
+    const body = asCards ? `<div class="wallet">${list.map(a => walletCard(a)).join("")}</div>` : `<div class="list">${list.map(a=>acctRow(a,{showToday:true})).join("")}</div>`;
     return `<div class="group-label"><span>${esc(g)}</span><span>${esc(pesoShort(tot))}</span></div>${body}`;
   }).join("");
 }
@@ -3288,7 +3337,10 @@ $("#acct-form").onsubmit = e => {
   let name = $("#a-name").value.trim();
   if (!name && (kind==="lent"||kind==="borrowed")) name = person ? (kind==="lent" ? `Lent to ${person}` : `Borrowed from ${person}`) : "";
   if (!name) return err(kind==="lent"||kind==="borrowed" ? "Add the person’s name." : "Give the account a name.");
-  const a = {name, kind, logo: lookState.logo || undefined, customColor: lookState.custom || undefined};
+  const a = {name, kind, logo: lookState.logo || undefined, customColor: lookState.custom || undefined,
+    cardStyle: lookState.style && lookState.style !== "gradient" ? lookState.style : undefined,
+    last4: /^\d{4}$/.test($("#a-last4").value.trim()) ? $("#a-last4").value.trim() : undefined,
+    network: $("#a-net").value || undefined};
   if (lookState.custom && lookState.color) a.color = lookState.color;
   if (earns({kind})){ a.rate = num($("#a-rate").value); if (!(a.rate>=0)) return err("Enter the yearly interest rate, like 10 for 10%."); }
   if (kind==="savings"){ a.cap = optNum($("#a-cap").value); a.over = optNum($("#a-over").value); a.taxed = $("#a-tax").checked; a.credit = $("#a-credit").value;
@@ -4599,7 +4651,8 @@ openSheet = function(d, stack){
   if (!d.open || d.classList.contains("closing")) d.showModal();
 };
 // Esc / back button: animate too
-$$("dialog").forEach(d => d.addEventListener("cancel", e => { e.preventDefault(); d.close(); }));
+/* only the sheet's own Back/Esc closes it: a file picker's "cancel" also bubbles up to here */
+$$("dialog").forEach(d => d.addEventListener("cancel", e => { if (e.target !== d) return; e.preventDefault(); d.close(); }));
 // tap the dimmed area to close a sheet
 $$("dialog").forEach(d => d.addEventListener("click", e => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) d.close(); } }));
 
@@ -6789,13 +6842,19 @@ $("#acct-view").onclick = e => { const b = e.target.closest("[data-view]"); if (
 let lookState = {logo:"", color:"", custom:false};
 function lookDraft(){
   return {name: $("#a-name").value.trim() || "Account", kind: $("#a-kind").value, platform: $("#a-platform").value,
-    logo: lookState.logo, color: lookState.color || COLORS[0], customColor: lookState.custom, id:"_preview"};
+    logo: lookState.logo, color: lookState.color || COLORS[0], customColor: lookState.custom, id:"_preview",
+    cardStyle: lookState.style, last4: $("#a-last4").value.trim(), network: $("#a-net").value};
 }
 function drawLook(){
   const a = lookDraft(), branded = !!brandOf(a);
-  const L = acctLook(a);
-  const top = a.logo ? `<img class="wc-logo" src="${esc(a.logo)}" alt="">` : L.mark ? `<span class="wc-mark">${esc(L.mark)}</span>` : `<span class="wc-ic">${icon(KIND[a.kind].icon)}</span>`;
-  $("#a-look-prev").innerHTML = `<span class="wcard" style="${lookVars(L)}"><span class="wc-deco" aria-hidden="true">${esc((L.mark||a.name).charAt(0).toUpperCase())}</span><span class="wc-top">${top}<span class="wc-chip"></span></span><span class="wc-bottom"><span class="wc-name">${esc(a.name)}</span><span class="wc-amt">₱0</span><span class="wc-sub">${esc(KIND[a.kind].label)}</span></span></span>`;
+  const prevCalc = calc.res["_preview"]; calc.res["_preview"] = {value: 0, today: 0};
+  $("#a-look-prev").innerHTML = walletCard(a, lookState.art).replace("<button", "<span").replace(/<\/button>$/, "</span>");
+  if (prevCalc) calc.res["_preview"] = prevCalc; else delete calc.res["_preview"];
+  $("#a-styles").innerHTML = CARD_STYLES.map(([k, n]) => `<button type="button" role="radio" data-style="${k}" aria-checked="${(lookState.style||"gradient")===k}">${esc(n)}</button>`).join("");
+  $("#a-art-row").hidden = lookState.style !== "photo";
+  $("#a-colors").hidden = $("#a-color-label").hidden = lookState.style === "photo";
+  $("#a-art-del").hidden = !lookState.art;
+  $("#a-art-btn").textContent = lookState.art ? "Change photo" : "Choose a photo of your card";
   $("#a-logo-del").hidden = !lookState.logo;
   $("#a-logo-btn").textContent = lookState.logo ? "Change logo" : "Upload logo";
   const autoLabel = branded ? `${brandOf({...a, customColor:false, color:""}).name} colours` : "Auto";
@@ -6803,7 +6862,38 @@ function drawLook(){
     COLORS.map(c => `<button type="button" role="radio" data-sw="${c}" style="--sw:${c}" aria-label="Colour ${c}" aria-checked="${lookState.custom && lookState.color===c}"></button>`).join("");
 }
 const _fillAcct = fillAcct;
-fillAcct = function(a){ _fillAcct(a); lookState = {logo: a.logo || "", color: a.color || "", custom: !!a.customColor}; drawLook(); };
+fillAcct = function(a){ _fillAcct(a);
+  lookState = {logo: a.logo || "", color: a.color || "", custom: !!a.customColor, style: a.cardStyle || "gradient", art: a.id ? artGet(a.id) : ""};
+  $("#a-last4").value = a.last4 || ""; $("#a-net").value = a.network || (a.kind === "credit" ? "" : "");
+  drawLook(); };
+$("#a-last4").addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); drawLook(); });
+$("#a-net").addEventListener("change", drawLook);
+$("#a-styles").onclick = e => { const b = e.target.closest("[data-style]"); if (!b) return;
+  lookState.style = b.dataset.style; drawLook(); if (lookState.style === "photo" && !lookState.art) $("#a-art-file").click(); };
+$("#a-art-btn").onclick = () => $("#a-art-file").click();
+$("#a-art-del").onclick = () => { lookState.art = ""; lookState.style = "gradient"; drawLook(); };
+$("#a-art-file").onchange = async e => {
+  const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
+  try {
+    const url = URL.createObjectURL(f), img = new Image();
+    await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = url; });
+    const W = 520, H = Math.round(W / 1.586), c = document.createElement("canvas"); c.width = W; c.height = H;
+    const k = Math.max(W / img.width, H / img.height), w = img.width * k, h = img.height * k;
+    c.getContext("2d").drawImage(img, (W - w) / 2, (H - h) / 2, w, h); URL.revokeObjectURL(url);
+    let data = c.toDataURL("image/webp", 0.72); if (!data.startsWith("data:image/webp")) data = c.toDataURL("image/jpeg", 0.75);
+    lookState.art = data; lookState.style = "photo"; drawLook();
+  } catch { toast("That picture couldn’t be used. Try a PNG or JPG."); }
+};
+/* save the photo against the account once the form has saved it */
+{ const _submit = $("#acct-form").onsubmit;
+  $("#acct-form").onsubmit = function(e){
+    const before = new Set(state.accounts.map(a => a.id)), ed = editing, art = lookState.art, style = lookState.style;
+    _submit.call(this, e);
+    const target = ed || state.accounts.find(a => !before.has(a.id));
+    if (!target || (!ed && $("#d-acct").open)) return;
+    if (style === "photo" && art) artSet(target.id, art); else if (!art) artSet(target.id, null);
+    renderAccounts(true);
+  }; }
 $("#a-name").addEventListener("input", drawLook);
 $("#a-kind").addEventListener("change", drawLook);
 $("#a-platform").addEventListener("input", drawLook);
