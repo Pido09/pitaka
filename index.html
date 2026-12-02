@@ -1285,6 +1285,90 @@ button,a,[role="button"],input,select,label{touch-action:manipulation}
 @container (max-width:400px){.row .spark{width:60px}}
 @container (max-width:340px){.row .spark{display:none}}
 
+/* =====================================================================
+   Wallet: accounts as cards, brand tiles, account picker
+   ===================================================================== */
+/* small brand tile (lists, pickers, detail header) */
+.atile{--c1:var(--brand);--c2:var(--brand);--fg:#fff;width:40px;height:40px;border-radius:12px;flex:none;display:grid;place-items:center;overflow:hidden;
+  background:linear-gradient(145deg,var(--c1),var(--c2));color:var(--fg);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.atile svg{width:20px;height:20px}
+.atile b{font-weight:800;letter-spacing:-.02em;line-height:1}
+.atile b.len1{font-size:1.15rem}.atile b.len2{font-size:.9rem}.atile b.len3{font-size:.74rem}.atile b.len4{font-size:.66rem}
+.atile.is-card{width:44px;height:30px;border-radius:7px;margin:5px -2px}
+.atile.is-card b.len3,.atile.is-card b.len4{font-size:.6rem}
+.atile.has-logo{background:#fff;box-shadow:inset 0 0 0 1px var(--line)}
+.atile.has-logo img{width:100%;height:100%;object-fit:cover}
+.detail-head .atile{width:46px;height:46px;border-radius:14px}
+.detail-head .atile.is-card{width:54px;height:36px;border-radius:8px}
+
+/* Accounts page */
+.acct-view{margin:var(--s-3) 0 0;width:max-content;min-width:180px}
+.nw-card{container-type:inline-size;position:relative;overflow:hidden;border-radius:var(--r-lg);padding:18px 18px 16px;color:#EAF4EF;
+  background:radial-gradient(120% 90% at 100% 0%,color-mix(in oklch,var(--brand) 55%,#0b1511) 0%,transparent 60%),linear-gradient(160deg,#13241D,#0A1310);box-shadow:var(--sh-2,0 10px 30px rgba(0,0,0,.18))}
+.nw-k{font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.75}
+.nw-v{font-size:clamp(1.8rem,9vw,2.3rem);font-weight:800;letter-spacing:-.03em;line-height:1.1;margin-top:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.nw-split{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.nw-split>div{background:rgba(255,255,255,.08);border-radius:12px;padding:8px min(10px,2.6cqi);min-width:0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
+.nw-split span{display:block;font-size:.7rem;opacity:.75}
+.nw-split b{display:block;font-size:min(.92rem,4.7cqi);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.wallet{display:grid;grid-template-columns:repeat(auto-fill,minmax(134px,1fr));gap:12px}
+.wcard{--c1:var(--brand);--c2:var(--brand);--fg:#fff;position:relative;overflow:hidden;container-type:inline-size;aspect-ratio:1.586;min-width:0;width:100%;
+  border:0;border-radius:16px;padding:12px 13px;text-align:left;color:var(--fg);display:flex;flex-direction:column;
+  background:linear-gradient(140deg,var(--c1) 0%,var(--c2) 100%);
+  box-shadow:0 1px 2px rgba(0,0,0,.12),0 8px 18px -8px color-mix(in oklch,var(--c2) 70%,transparent),inset 0 0 0 1px rgba(255,255,255,.1)}
+.wcard::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(90% 70% at 110% 110%,rgba(255,255,255,.16),transparent 60%),linear-gradient(115deg,transparent 40%,rgba(255,255,255,.07) 41%,transparent 62%)}
+.wc-deco{position:absolute;right:-6%;bottom:-38%;font-size:78cqi;font-weight:800;line-height:1;letter-spacing:-.06em;opacity:.12;pointer-events:none}
+.wc-top{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:22px}
+.wc-mark{font-weight:800;font-size:min(1rem,11cqi);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wc-logo{height:22px;max-width:60%;border-radius:6px;object-fit:contain;background:#fff;padding:2px}
+.wc-ic svg{width:20px;height:20px}
+.wc-kind{font-size:.62rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.8;white-space:nowrap}
+.wc-chip{position:relative;flex:none;width:28px;height:20px;border-radius:5px;
+  background:linear-gradient(135deg,#F3D58A,#C9A24B 55%,#E9C873);box-shadow:inset 0 0 0 1px rgba(0,0,0,.18)}
+.wc-chip::after{content:"";position:absolute;inset:4px 6px;border:1px solid rgba(0,0,0,.25);border-radius:2px}
+.wc-bottom{position:relative;margin-top:auto;display:flex;flex-direction:column;min-width:0}
+.wc-name{font-size:.74rem;font-weight:600;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wc-lab{font-size:.58rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.7;margin-top:2px}
+.wc-amt{font-weight:800;font-size:min(1.2rem,12cqi);line-height:1.2;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wc-sub{font-size:.66rem;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wcard:active{transform:scale(.98)}
+@container (max-width:150px){.wc-sub{display:none}}
+@media (hover:hover){.wcard:hover{filter:brightness(1.06)}}
+.wcard:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+
+/* account settings: card look */
+.look-row{display:flex;align-items:center;gap:var(--s-3);flex-wrap:wrap}
+.look-prev{display:block;width:150px}
+.look-prev .wcard{width:150px;min-height:0;pointer-events:none}
+.look-btns{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.swatches{display:flex;flex-wrap:wrap;gap:8px;margin-top:var(--s-3)}
+.swatches button{width:32px;height:32px;border-radius:50%;border:2px solid var(--surface);background:var(--sw);box-shadow:0 0 0 1px var(--line);padding:0;position:relative}
+.swatches button.auto{width:auto;padding:0 12px;border-radius:99px;background:var(--surface-2);font-size:.8rem;font-weight:700;color:var(--text)}
+.swatches button[aria-checked="true"]{box-shadow:0 0 0 2px var(--text)}
+.swatches button::after{content:"";position:absolute;inset:-6px}
+
+/* add-transaction: visual account picker */
+#t-from-wrap,#t-to-wrap{grid-column:1/-1!important}
+.pick-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pick-h label{margin-bottom:6px}
+.apick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.apick button{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 10px;border-radius:14px;border:1.5px solid var(--line);background:var(--surface);text-align:left;color:var(--text);min-width:0}
+.apick button .atile{width:34px;height:34px;border-radius:10px}
+.apick button .atile.is-card{width:38px;height:26px;border-radius:6px;margin:4px -2px}
+.apick button .atile b.len1{font-size:1rem}
+.apick .pk-body{min-width:0;display:flex;flex-direction:column}
+.apick .pk-name{font-weight:600;font-size:.86rem;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.apick .pk-bal{font-size:.74rem;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.apick .pk-bal.neg{color:var(--neg)}
+.apick button[aria-checked="true"]{border-color:var(--brand);background:color-mix(in oklch,var(--brand) 9%,var(--surface));box-shadow:inset 0 0 0 1px var(--brand)}
+.apick button:disabled{opacity:.4;cursor:not-allowed}
+.apick button.more{justify-content:center;color:var(--brand);font-weight:700;font-size:.86rem;border-style:dashed}
+.swap-btn{display:inline-flex;align-items:center;gap:6px;border:0;background:none;color:var(--brand);font-weight:700;font-size:.82rem;padding:6px 2px;min-height:44px}
+.swap-btn svg{width:16px;height:16px;transform:rotate(90deg)}
+#d-txn:not([data-ttype="expense"]) .scan-row{display:none}
+
 /* ---- data tables on narrow phones: each row becomes a small card with labelled values ----
    (labels come from the column headers; JS copies them onto each cell as data-label) */
 .tbl-wrap{container-type:inline-size}
@@ -1343,7 +1427,8 @@ button,a,[role="button"],input,select,label{touch-action:manipulation}
 
   <!-- ACCOUNTS -->
   <section id="v-accounts" hidden aria-label="Accounts">
-    <div class="section-h"><h1 class="page-title" style="margin:0">Accounts</h1><button class="btn primary" id="add-acct">Add account</button></div>
+    <div class="section-h"><h1 class="page-title" style="margin:0">Accounts</h1><button class="btn" id="add-acct">Add account</button></div>
+    <div class="seg compact acct-view" id="acct-view" role="group" aria-label="Show accounts as"><button type="button" data-view="cards" aria-pressed="true">Cards</button><button type="button" data-view="list" aria-pressed="false">List</button></div>
     <div id="acct-list" style="margin-top:var(--s-4)"></div>
     <p class="note">Tap an account to see its details, update its balance, or change its settings.</p>
   </section>
@@ -1988,6 +2073,12 @@ button,a,[role="button"],input,select,label{touch-action:manipulation}
       </optgroup>
     </select>
     <label for="a-name" id="a-name-label">Name</label><input id="a-name">
+    <div class="look"><label id="a-look-label">Card look</label>
+      <div class="look-row"><span id="a-look-prev" class="look-prev"></span>
+        <div class="look-btns"><button type="button" class="btn sm" id="a-logo-btn">Upload logo</button><button type="button" class="btn sm" id="a-logo-del" hidden>Remove logo</button></div>
+        <input type="file" id="a-logo-file" accept="image/*" hidden></div>
+      <div class="swatches" id="a-colors" role="radiogroup" aria-labelledby="a-look-label"></div>
+      <p class="hint" id="a-look-hint">Tip: screenshot your bank app’s icon and upload it as the logo.</p></div>
 
     <div class="fieldset" data-for="savings td mp2">
       <div class="two">
@@ -2171,7 +2262,73 @@ const isDebt = a => !!KIND[a.kind]?.debt;
 const isCredit = a => a.kind==="credit" || a.kind==="paylater";
 const earns = a => ["savings","mp2","td"].includes(a.kind);
 const setupRow = (ic, t, sub, btn) => `<div class="list"><div class="row setup-row"><span class="setup-ic" aria-hidden="true">${icon(ic)}</span><span class="body"><span class="t">${t}</span><span class="s">${sub}</span></span>${btn}</div></div>`;
-const avatar = a => `<span class="avatar" style="--c:${a.color}">${icon(KIND[a.kind].icon)}</span>`;
+/* Brand colours for common PH banks and wallets. Colours and short names only, no logos:
+   people can upload the real logo for any account in its settings. */
+const BRANDS = [
+  [/gcash|ggives|gsave/i, "GCash", "#0A6CFF", "#0047B8", "#fff"],
+  [/\bmaya\b/i, "Maya", "#0E0E10", "#1F2A22", "#3BDB8C"],
+  [/pag-?ibig|\bmp2\b/i, "Pag-IBIG", "#1C3F94", "#0F2560", "#fff"],
+  [/\bbpi\b/i, "BPI", "#B3121B", "#6E0A10", "#fff"],
+  [/\bbdo\b/i, "BDO", "#0B3D91", "#062557", "#FFC20E"],
+  [/metrobank/i, "Metrobank", "#0A3A7A", "#061F44", "#fff"],
+  [/union ?bank/i, "UnionBank", "#F37021", "#B8460B", "#fff"],
+  [/land ?bank/i, "Landbank", "#0E7A3B", "#064A23", "#fff"],
+  [/security ?bank/i, "Security Bank", "#0077C8", "#004A80", "#fff"],
+  [/sea ?bank|maribank/i, "SeaBank", "#F26A1B", "#B8410A", "#fff"],
+  [/gotyme/i, "GoTyme", "#0D1B2A", "#123A4A", "#58E6C6"],
+  [/shopee|spaylater|s ?pay/i, "Shopee", "#EE4D2D", "#B12A10", "#fff"],
+  [/lazada|lazpay/i, "Lazada", "#1A1F71", "#0D1045", "#fff"],
+  [/coins\.?ph/i, "Coins.ph", "#1E5BFF", "#0B34B0", "#fff"],
+  [/\brcbc\b/i, "RCBC", "#0A4AA0", "#062C62", "#fff"],
+  [/\bpnb\b/i, "PNB", "#0A2F66", "#051A3B", "#fff"],
+  [/china ?bank/i, "China Bank", "#C8102E", "#7E0A1C", "#fff"],
+  [/east ?west/i, "EastWest", "#5B2C83", "#371A50", "#fff"],
+  [/\bcimb\b/i, "CIMB", "#8A0A1E", "#4F0511", "#fff"],
+  [/tonik/i, "Tonik", "#4B1FA6", "#2A0F63", "#fff"],
+  [/home ?credit/i, "Home Credit", "#E30613", "#8F030B", "#fff"],
+  [/atome/i, "Atome", "#E9F542", "#B9C51C", "#111"],
+  [/billease/i, "Billease", "#2B59C3", "#173680", "#fff"]
+].map(([re, name, c1, c2, fg]) => ({re, name, c1, c2, fg}));
+const brandOf = a => BRANDS.find(b => b.re.test(a.name || "") || b.re.test(a.platform || "")) || null;
+const darker = c => `color-mix(in oklch, ${c} 62%, #000)`;
+function acctLook(a){
+  const b = a.color && a.customColor ? null : brandOf(a);
+  if (b) return {c1:b.c1, c2:b.c2, fg:b.fg, mark:b.name};
+  const c = a.color || COLORS[0];
+  return {c1:c, c2:darker(c), fg:"#fff", mark:""};
+}
+const lookVars = L => `--c1:${L.c1};--c2:${L.c2};--fg:${L.fg}`;
+/* small tile used in lists and pickers (card-shaped for cards and PayLater) */
+function acctTile(a, extra=""){
+  const L = acctLook(a), card = isCredit(a) ? " is-card" : "";
+  if (a.logo) return `<span class="atile has-logo${card}${extra}" aria-hidden="true"><img src="${esc(a.logo)}" alt=""></span>`;
+  const m = L.mark ? L.mark.replace(/[^A-Za-z0-9]/g,"") : "";
+  const txt = m.length <= 4 ? m : m.slice(0,1);
+  return `<span class="atile${card}${extra}" style="${lookVars(L)}" aria-hidden="true">${txt ? `<b class="len${Math.min(4,txt.length)}">${esc(txt)}</b>` : icon(KIND[a.kind].icon)}</span>`;
+}
+const avatar = a => acctTile(a);
+/* the wallet card on the Accounts page */
+function cardSub(a){
+  const r = calc.res[a.id];
+  if (isCredit(a)) { const nd = nextDueDay(a.dueDay), o = owedOn(a.id); return o>0 && nd ? `You owe · due ${fmtDate(nd)}` : (a.limit ? `${pesoShort(a.limit)} limit` : KIND[a.kind].label); }
+  if (a.kind==="borrowed") return a.person ? `You owe ${a.person}` : "You owe";
+  if (a.kind==="lent") return a.person ? `${a.person} owes you` : "Owed to you";
+  if (r.today > 0) return `+${peso(r.today)} today`;
+  return KIND[a.kind].label.toLowerCase() === a.name.trim().toLowerCase() ? "" : KIND[a.kind].label;
+}
+function walletCard(a){
+  const L = acctLook(a), d = displayAmount(a), debt = isDebt(a);
+  const brandTop = a.logo ? `<img class="wc-logo" src="${esc(a.logo)}" alt="">` : L.mark ? `<span class="wc-mark">${esc(L.mark)}</span>` : `<span class="wc-ic">${icon(KIND[a.kind].icon)}</span>`;
+  const showName = !L.mark || a.name.trim().toLowerCase() !== L.mark.toLowerCase();
+  const deco = (L.mark || a.name || "?").trim().charAt(0).toUpperCase();
+  const amt = debt ? d.text.replace("−","") : pesoShort(calc.res[a.id].value);
+  const sub = cardSub(a);
+  return `<button class="wcard${debt?" is-debt":""}" data-open="${a.id}" style="${lookVars(L)}" aria-label="${esc(a.name)}, ${debt?"you owe":"balance"} ${esc(amt)}">
+    <span class="wc-deco" aria-hidden="true">${esc(deco)}</span>
+    <span class="wc-top">${brandTop}<span class="wc-chip" aria-hidden="true"></span></span>
+    <span class="wc-bottom"><span class="wc-name">${esc(showName ? a.name : (a.kind==="invest" ? "Value" : "Balance"))}</span>
+      <span class="wc-amt">${esc(amt)}</span>${sub ? `<span class="wc-sub">${esc(sub)}</span>` : ""}</span></button>`;
+}
 
 const PRESETS = [
   {label:"GCash", kind:"wallet", name:"GCash"},
@@ -2528,7 +2685,7 @@ function subLabel(a){
   if (a.kind==="savings") return `${+a.rate}%${a.cap?` up to ${pesoShort(a.cap)}`:""}${a.taxed===false?", tax-free":""}${a.credit==="monthly"?", added monthly":", added daily"}`;
   if (a.kind==="mp2") return `${+a.rate}% tax-free, ${a.payout==="annual"?"paid out yearly":"compounded"}`;
   if (a.kind==="td"){ const m = tdMaturity(a); return `${+a.rate}%${m?`, matures ${fmtDate(m)}`:""}`; }
-  if (a.kind==="invest") return a.platform || k;
+  if (a.kind==="invest") return a.platform && a.platform.trim().toLowerCase() !== a.name.trim().toLowerCase() ? a.platform : k;
   if (a.kind==="cash"||a.kind==="wallet") return "No interest";
   if (isCredit(a)){ const nd = nextDueDay(a.dueDay), o = owedOn(a.id); return o>0 && nd ? `${peso(dueNow(a))} due ${fmtDate(nd)}` : `${k}${a.dueDay?`, due every ${ord(a.dueDay)}`:""}`; }
   if (a.kind==="lent") return `${a.person?`${a.person} owes you`:"Owed to you"}${a.dueDate?`, by ${fmtDate(a.dueDate)}`:""}`;
@@ -2772,10 +2929,17 @@ function txRow(t, withDate){
 }
 function renderAccounts(){
   if (!state.accounts.length){ $("#acct-list").innerHTML = `<div class="empty">No accounts yet.</div>`; return; }
-  $("#acct-list").innerHTML = GROUPS.map(g => {
+  const asCards = (state.prefs.acctView || "cards") === "cards";
+  $$("#acct-view button").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.view==="cards") === asCards)));
+  let assets = 0, debts = 0;
+  for (const a of state.accounts){ const v = calc.res[a.id].value; if (v >= 0) assets += v; else debts += -v; }
+  const summary = `<div class="nw-card"><div class="nw-k">Net worth</div><div class="nw-v">${esc(pesoShort(assets - debts))}</div>
+    <div class="nw-split"><div><span>You have</span><b>${esc(pesoShort(assets))}</b></div><div><span>You owe</span><b>${esc(pesoShort(debts))}</b></div><div><span>Accounts</span><b>${state.accounts.length}</b></div></div></div>`;
+  $("#acct-list").innerHTML = summary + GROUPS.map(g => {
     const list = state.accounts.filter(a=>KIND[a.kind].group===g); if (!list.length) return "";
     const tot = list.reduce((s,a)=>s+calc.res[a.id].value,0);
-    return `<div class="group-label"><span>${esc(g)}</span><span>${esc(pesoShort(tot))}</span></div><div class="list">${list.map(a=>acctRow(a,{showToday:true})).join("")}</div>`;
+    const body = asCards ? `<div class="wallet">${list.map(walletCard).join("")}</div>` : `<div class="list">${list.map(a=>acctRow(a,{showToday:true})).join("")}</div>`;
+    return `<div class="group-label"><span>${esc(g)}</span><span>${esc(pesoShort(tot))}</span></div>${body}`;
   }).join("");
 }
 
@@ -3124,7 +3288,8 @@ $("#acct-form").onsubmit = e => {
   let name = $("#a-name").value.trim();
   if (!name && (kind==="lent"||kind==="borrowed")) name = person ? (kind==="lent" ? `Lent to ${person}` : `Borrowed from ${person}`) : "";
   if (!name) return err(kind==="lent"||kind==="borrowed" ? "Add the person’s name." : "Give the account a name.");
-  const a = {name, kind};
+  const a = {name, kind, logo: lookState.logo || undefined, customColor: lookState.custom || undefined};
+  if (lookState.custom && lookState.color) a.color = lookState.color;
   if (earns({kind})){ a.rate = num($("#a-rate").value); if (!(a.rate>=0)) return err("Enter the yearly interest rate, like 10 for 10%."); }
   if (kind==="savings"){ a.cap = optNum($("#a-cap").value); a.over = optNum($("#a-over").value); a.taxed = $("#a-tax").checked; a.credit = $("#a-credit").value;
     if (a.cap!=null && !(a.cap>0)) return err("The limit must be above ₱0, or leave it blank."); }
@@ -6616,6 +6781,112 @@ applyPrefs(); processRecurring(); render(); setSync("On this device", "ok"); idb
 setTimeout(() => { const sp = document.getElementById("splash"); if (!sp) return; sp.classList.add("hide"); setTimeout(() => sp.remove(), 400); }, Math.max(0, 1100 - performance.now()));
 setInterval(() => { if (todayStr() !== (calc?.history.at(-1)?.[0])) { processRecurring(); render(); } }, 60000);
 bootSync();
+
+/* ---------- Accounts: cards or list ---------- */
+$("#acct-view").onclick = e => { const b = e.target.closest("[data-view]"); if (!b) return; state.prefs.acctView = b.dataset.view; saveLocal(); renderAccounts(true); };
+
+/* ---------- account settings: logo and colour ---------- */
+let lookState = {logo:"", color:"", custom:false};
+function lookDraft(){
+  return {name: $("#a-name").value.trim() || "Account", kind: $("#a-kind").value, platform: $("#a-platform").value,
+    logo: lookState.logo, color: lookState.color || COLORS[0], customColor: lookState.custom, id:"_preview"};
+}
+function drawLook(){
+  const a = lookDraft(), branded = !!brandOf(a);
+  const L = acctLook(a);
+  const top = a.logo ? `<img class="wc-logo" src="${esc(a.logo)}" alt="">` : L.mark ? `<span class="wc-mark">${esc(L.mark)}</span>` : `<span class="wc-ic">${icon(KIND[a.kind].icon)}</span>`;
+  $("#a-look-prev").innerHTML = `<span class="wcard" style="${lookVars(L)}"><span class="wc-deco" aria-hidden="true">${esc((L.mark||a.name).charAt(0).toUpperCase())}</span><span class="wc-top">${top}<span class="wc-chip"></span></span><span class="wc-bottom"><span class="wc-name">${esc(a.name)}</span><span class="wc-amt">₱0</span><span class="wc-sub">${esc(KIND[a.kind].label)}</span></span></span>`;
+  $("#a-logo-del").hidden = !lookState.logo;
+  $("#a-logo-btn").textContent = lookState.logo ? "Change logo" : "Upload logo";
+  const autoLabel = branded ? `${brandOf({...a, customColor:false, color:""}).name} colours` : "Auto";
+  $("#a-colors").innerHTML = `<button type="button" class="auto" role="radio" data-sw="" aria-checked="${!lookState.custom}">${esc(autoLabel)}</button>` +
+    COLORS.map(c => `<button type="button" role="radio" data-sw="${c}" style="--sw:${c}" aria-label="Colour ${c}" aria-checked="${lookState.custom && lookState.color===c}"></button>`).join("");
+}
+const _fillAcct = fillAcct;
+fillAcct = function(a){ _fillAcct(a); lookState = {logo: a.logo || "", color: a.color || "", custom: !!a.customColor}; drawLook(); };
+$("#a-name").addEventListener("input", drawLook);
+$("#a-kind").addEventListener("change", drawLook);
+$("#a-platform").addEventListener("input", drawLook);
+$("#a-colors").onclick = e => { const b = e.target.closest("[data-sw]"); if (!b) return;
+  if (b.dataset.sw) lookState = {...lookState, color:b.dataset.sw, custom:true}; else lookState = {...lookState, custom:false};
+  drawLook(); };
+$("#a-logo-btn").onclick = () => $("#a-logo-file").click();
+$("#a-logo-del").onclick = () => { lookState.logo = ""; drawLook(); };
+$("#a-logo-file").onchange = async e => {
+  const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
+  try {
+    const url = URL.createObjectURL(f), img = new Image();
+    await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = url; });
+    const S = 96, c = document.createElement("canvas"); c.width = c.height = S;
+    const k = Math.max(S / img.width, S / img.height), w = img.width * k, h = img.height * k;
+    c.getContext("2d").drawImage(img, (S - w) / 2, (S - h) / 2, w, h); URL.revokeObjectURL(url);
+    let data = c.toDataURL("image/webp", 0.85); if (!data.startsWith("data:image/webp")) data = c.toDataURL("image/png");
+    lookState.logo = data; drawLook();
+  } catch { toast("That picture couldn’t be used. Try a PNG or JPG."); }
+};
+
+/* ---------- add transaction: pick accounts by tapping them ---------- */
+const usage = () => { const n = {}; const since = ymd(addDays(new Date(), -90));
+  for (const t of state.txns) if (t.date >= since && t.type !== "adjust") { if (t.from) n[t.from] = (n[t.from]||0) + 1; if (t.to) n[t.to] = (n[t.to]||0) + 1; } return n; };
+function makePicker(sel, other){
+  const box = document.createElement("div"); box.className = "apick"; box.setAttribute("role", "radiogroup");
+  const lab = document.getElementById(sel.id + "-label"); if (lab) { box.setAttribute("aria-labelledby", lab.id); lab.removeAttribute("for"); }
+  sel.classList.add("sr"); sel.tabIndex = -1; sel.setAttribute("aria-hidden", "true");
+  sel.after(box);
+  let open = false, q = 0;
+  const draw = () => {
+    q = 0; if (!state) return;
+    const ids = [...sel.options].map(o => o.value).filter(id => acctById(id));
+    const cur = sel.value, blocked = ttype === "transfer" ? other().value : null;
+    let shown = ids;
+    if (!open && ids.length > 6) {
+      const u = usage(); const top = [...ids].sort((a, b) => (u[b]||0) - (u[a]||0)).slice(0, 5);
+      if (!top.includes(cur) && cur) top[4] = cur;
+      shown = ids.filter(id => top.includes(id));
+    }
+    box.innerHTML = shown.map(id => { const a = acctById(id), d = displayAmount(a), off = id === blocked;
+      return `<button type="button" role="radio" data-id="${id}" aria-checked="${id===cur}"${off?' disabled title="Already picked above"':""}>${acctTile(a)}<span class="pk-body"><span class="pk-name">${esc(a.name)}</span><span class="pk-bal ${d.cls}">${esc(d.text)}</span></span></button>`; }).join("")
+      + (ids.length > shown.length ? `<button type="button" class="more" data-more>All accounts (${ids.length})</button>` : "")
+      + (open && ids.length > 6 ? `<button type="button" class="more" data-less>Show fewer</button>` : "");
+  };
+  const later = () => { if (!q) q = requestAnimationFrame(draw); };
+  const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+  Object.defineProperty(sel, "value", {configurable:true, get(){ return desc.get.call(this); }, set(v){ desc.set.call(this, v); later(); }});
+  new MutationObserver(later).observe(sel, {childList:true, subtree:true});
+  sel.addEventListener("change", later);
+  box.addEventListener("click", e => {
+    if (e.target.closest("[data-more]")) { open = true; return draw(); }
+    if (e.target.closest("[data-less]")) { open = false; return draw(); }
+    const b = e.target.closest("[data-id]"); if (!b || b.disabled) return;
+    sel.value = b.dataset.id; sel.dispatchEvent(new Event("change", {bubbles:true}));
+  });
+  box.addEventListener("keydown", e => {
+    if (!["ArrowRight","ArrowLeft","ArrowDown","ArrowUp"].includes(e.key)) return;
+    const bs = [...box.querySelectorAll("[data-id]:not(:disabled)")], i = bs.indexOf(document.activeElement); if (i < 0) return;
+    e.preventDefault(); const n = bs[(i + (e.key==="ArrowRight"||e.key==="ArrowDown" ? 1 : bs.length - 1)) % bs.length]; n.click(); n.focus();
+  });
+  return {draw: later, reset(){ open = false; later(); }};
+}
+const pickFrom = makePicker($("#t-from"), () => $("#t-to"));
+const pickTo = makePicker($("#t-to"), () => $("#t-from"));
+$("#t-from").addEventListener("change", pickTo.draw);
+$("#t-to").addEventListener("change", pickFrom.draw);
+/* transfer: a one-tap swap between From and To */
+$("#t-to-label").insertAdjacentHTML("afterend", `<button type="button" class="swap-btn" id="t-swap" hidden>${icon("swap")}<span>Swap</span></button>`);
+$("#t-to-label").parentElement.insertBefore(Object.assign(document.createElement("div"), {className:"pick-h", id:"t-to-h"}), $("#t-to-label"));
+$("#t-to-h").append($("#t-to-label"), $("#t-swap"));
+$("#t-swap").onclick = () => { const f = $("#t-from").value, t = $("#t-to").value; $("#t-to").value = f; $("#t-from").value = t; $("#t-from").dispatchEvent(new Event("change")); pickTo.draw(); };
+const _setType = setType;
+setType = function(t){
+  _setType(t);
+  $("#d-txn").dataset.ttype = t; $("#t-swap").hidden = t !== "transfer";
+  if (t === "transfer") {
+    const f = acctById($("#t-from").value);
+    if (f && isDebt(f)) { const s = firstSpendable(); if (s && s.id !== $("#t-to").value) $("#t-from").value = s.id; }
+    if ($("#t-from").value === $("#t-to").value) { const o = state.accounts.find(a => a.id !== $("#t-from").value && !isDebt(a)); if (o) $("#t-to").value = o.id; }
+  }
+  pickFrom.reset(); pickTo.reset();
+};
 })();
 
 /* ---- fit stat strips: stack them when a number would be cut off ---- */
@@ -6646,6 +6917,7 @@ bootSync();
   let q = 0; const later = () => { if (!q) q = requestAnimationFrame(() => { q = 0; run(); }); };
   new MutationObserver(later).observe(document.body, {childList:true, subtree:true}); later();
 })();
+
 </script>
 </body>
 </html>
