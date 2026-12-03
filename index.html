@@ -1298,6 +1298,10 @@ button,a,[role="button"],input,select,label{touch-action:manipulation}
 .atile.is-card b.len3,.atile.is-card b.len4{font-size:.6rem}
 .atile.has-logo{background:#fff;box-shadow:inset 0 0 0 1px var(--line)}
 .atile.has-logo img{width:100%;height:100%;object-fit:cover}
+/* logos are square: keep the tile square even for cards and PayLater */
+.atile.has-logo.is-card{width:40px;height:40px;border-radius:12px;margin:0}
+.apick button .atile.has-logo.is-card{width:34px;height:34px;border-radius:10px;margin:0}
+.detail-head .atile.has-logo.is-card{width:46px;height:46px;border-radius:14px}
 .detail-head .atile{width:46px;height:46px;border-radius:14px}
 .detail-head .atile.is-card{width:54px;height:36px;border-radius:8px}
 
@@ -2318,12 +2322,12 @@ const setupRow = (ic, t, sub, btn) => `<div class="list"><div class="row setup-r
    designs: [file id, label]; files live in icons/cards/<id>.webp. credit: default design for credit cards. */
 const BRANDS = [
   {re:/gcash|ggives|gsave/i, name:"GCash", c1:"#0A6CFF", c2:"#0047B8", fg:"#fff", designs:[["gcash","GCash card"]]},
-  {re:/\bmaya\b/i, name:"Maya", c1:"#0E0E10", c2:"#1F2A22", fg:"#3BDB8C", designs:[["maya","Maya card"],["maya-black","Maya Visa Platinum"]], credit:"maya-black"},
+  {re:/\bmaya\b/i, name:"Maya", c1:"#0E0E10", c2:"#1F2A22", fg:"#3BDB8C", logo:"icons/logos/maya.png", designs:[["maya","Maya card"],["maya-black","Maya Visa Platinum"]], credit:"maya-black"},
   {re:/pag-?ibig|\bmp2\b/i, name:"Pag-IBIG", c1:"#1C3F94", c2:"#0F2560", fg:"#fff", logo:"icons/logos/pagibig.png"},
   {re:/\bbpi\b/i, name:"BPI", c1:"#B3121B", c2:"#6E0A10", fg:"#fff"},
   {re:/\bbdo\b/i, name:"BDO", c1:"#0B3D91", c2:"#062557", fg:"#FFC20E"},
   {re:/metrobank/i, name:"Metrobank", c1:"#0A3A7A", c2:"#061F44", fg:"#fff"},
-  {re:/union ?bank/i, name:"UnionBank", c1:"#1B1F5E", c2:"#0B0D2E", fg:"#fff", designs:[["unionbank","Rewards"],["unionbank-miles","Miles+"],["unionbank-snr","S&R"],["unionbank-cashback","Cash Back"],["unionbank-mercury","Mercury"],["unionbank-shell","Shell Power"],["unionbank-u","U"],["unionbank-lazada","Lazada"]]},
+  {re:/union ?bank/i, name:"UnionBank", c1:"#1B1F5E", c2:"#0B0D2E", fg:"#fff", logo:"icons/logos/unionbank.png", designs:[["unionbank","Rewards"],["unionbank-miles","Miles+"],["unionbank-snr","S&R"],["unionbank-cashback","Cash Back"],["unionbank-mercury","Mercury"],["unionbank-shell","Shell Power"],["unionbank-u","U"],["unionbank-lazada","Lazada"]]},
   {re:/land ?bank/i, name:"Landbank", c1:"#0E7A3B", c2:"#064A23", fg:"#fff"},
   {re:/security ?bank/i, name:"Security Bank", c1:"#0077C8", c2:"#004A80", fg:"#fff"},
   {re:/sea ?bank|mari ?bank/i, name:"MariBank", c1:"#F26A1B", c2:"#B8410A", fg:"#fff", designs:[["maribank","MariBank card"]]},
