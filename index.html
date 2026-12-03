@@ -1362,6 +1362,19 @@ button,a,[role="button"],input,select,label{touch-action:manipulation}
 .art-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:var(--s-2)}
 .art-row .hint{flex-basis:100%;margin:0}
 .look-prev{width:200px}.look-prev .wcard{width:200px}
+
+/* real card designs and card photos: the image fills the card; a measured scrim keeps the text readable */
+.wc-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;border-radius:inherit}
+.wcard.has-art{background:#111}
+.wcard.has-art::before{z-index:1;display:block;background:linear-gradient(to top,rgba(0,0,0,.86) 0%,rgba(0,0,0,.72) 40%,rgba(0,0,0,.25) 62%,rgba(0,0,0,0) 78%)}
+.wcard.has-art>.wc-top,.wcard.has-art>.wc-bottom{z-index:2;--fg:#fff;color:#fff}
+.wcard.has-art .wc-deco,.wcard.has-art .wc-chip{display:none}
+.wcard.has-art .wc-bottom{text-shadow:0 1px 2px rgba(0,0,0,.65)}
+.wcard.has-art .wc-net{text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.designs{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:var(--s-2)}
+.designs button{display:flex;flex-direction:column;gap:4px;padding:4px;border:2px solid transparent;border-radius:12px;background:none;color:var(--text);font-size:.74rem;font-weight:600;text-align:center;min-height:44px}
+.designs img{width:100%;aspect-ratio:1.586;object-fit:cover;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.designs button[aria-checked="true"]{border-color:var(--brand);background:color-mix(in oklch,var(--brand) 9%,var(--surface))}
 @media (hover:hover){.wcard:hover{filter:brightness(1.06)}}
 .wcard:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 
@@ -2106,6 +2119,7 @@ button,a,[role="button"],input,select,label{touch-action:manipulation}
         <input type="file" id="a-logo-file" accept="image/*" hidden></div>
       <div class="look-sub" id="a-style-label">Design</div>
       <div class="style-chips" id="a-styles" role="radiogroup" aria-labelledby="a-style-label"></div>
+      <div class="designs" id="a-designs" role="radiogroup" aria-label="Card design" hidden></div>
       <div class="art-row" id="a-art-row" hidden><button type="button" class="btn sm" id="a-art-btn">Choose a photo of your card</button><button type="button" class="btn sm" id="a-art-del" hidden>Remove photo</button>
         <input type="file" id="a-art-file" accept="image/*" hidden><p class="hint">Use a photo of the front of your card. It stays on this phone and isn’t synced. Cover the number if you like; only the picture is kept.</p></div>
       <div class="look-sub" id="a-color-label">Colour</div>
@@ -2300,52 +2314,67 @@ const earns = a => ["savings","mp2","td"].includes(a.kind);
 const setupRow = (ic, t, sub, btn) => `<div class="list"><div class="row setup-row"><span class="setup-ic" aria-hidden="true">${icon(ic)}</span><span class="body"><span class="t">${t}</span><span class="s">${sub}</span></span>${btn}</div></div>`;
 /* Brand colours for common PH banks and wallets. Colours and short names only, no logos:
    people can upload the real logo for any account in its settings. */
+/* Brands: colours, plus real card designs and official logos where we have them.
+   designs: [file id, label]; files live in icons/cards/<id>.webp. credit: default design for credit cards. */
 const BRANDS = [
-  [/gcash|ggives|gsave/i, "GCash", "#0A6CFF", "#0047B8", "#fff"],
-  [/\bmaya\b/i, "Maya", "#0E0E10", "#1F2A22", "#3BDB8C"],
-  [/pag-?ibig|\bmp2\b/i, "Pag-IBIG", "#1C3F94", "#0F2560", "#fff"],
-  [/\bbpi\b/i, "BPI", "#B3121B", "#6E0A10", "#fff"],
-  [/\bbdo\b/i, "BDO", "#0B3D91", "#062557", "#FFC20E"],
-  [/metrobank/i, "Metrobank", "#0A3A7A", "#061F44", "#fff"],
-  [/union ?bank/i, "UnionBank", "#F37021", "#B8460B", "#fff"],
-  [/land ?bank/i, "Landbank", "#0E7A3B", "#064A23", "#fff"],
-  [/security ?bank/i, "Security Bank", "#0077C8", "#004A80", "#fff"],
-  [/sea ?bank|maribank/i, "SeaBank", "#F26A1B", "#B8410A", "#fff"],
-  [/gotyme/i, "GoTyme", "#0D1B2A", "#123A4A", "#58E6C6"],
-  [/shopee|spaylater|s ?pay/i, "Shopee", "#EE4D2D", "#B12A10", "#fff"],
-  [/lazada|lazpay/i, "Lazada", "#1A1F71", "#0D1045", "#fff"],
-  [/coins\.?ph/i, "Coins.ph", "#1E5BFF", "#0B34B0", "#fff"],
-  [/\brcbc\b/i, "RCBC", "#0A4AA0", "#062C62", "#fff"],
-  [/\bpnb\b/i, "PNB", "#0A2F66", "#051A3B", "#fff"],
-  [/china ?bank/i, "China Bank", "#C8102E", "#7E0A1C", "#fff"],
-  [/east ?west/i, "EastWest", "#5B2C83", "#371A50", "#fff"],
-  [/\bcimb\b/i, "CIMB", "#8A0A1E", "#4F0511", "#fff"],
-  [/tonik/i, "Tonik", "#4B1FA6", "#2A0F63", "#fff"],
-  [/home ?credit/i, "Home Credit", "#E30613", "#8F030B", "#fff"],
-  [/atome/i, "Atome", "#E9F542", "#B9C51C", "#111"],
-  [/billease/i, "Billease", "#2B59C3", "#173680", "#fff"]
-].map(([re, name, c1, c2, fg]) => ({re, name, c1, c2, fg}));
+  {re:/gcash|ggives|gsave/i, name:"GCash", c1:"#0A6CFF", c2:"#0047B8", fg:"#fff", designs:[["gcash","GCash card"]]},
+  {re:/\bmaya\b/i, name:"Maya", c1:"#0E0E10", c2:"#1F2A22", fg:"#3BDB8C", designs:[["maya","Maya card"],["maya-black","Maya Visa Platinum"]], credit:"maya-black"},
+  {re:/pag-?ibig|\bmp2\b/i, name:"Pag-IBIG", c1:"#1C3F94", c2:"#0F2560", fg:"#fff"},
+  {re:/\bbpi\b/i, name:"BPI", c1:"#B3121B", c2:"#6E0A10", fg:"#fff"},
+  {re:/\bbdo\b/i, name:"BDO", c1:"#0B3D91", c2:"#062557", fg:"#FFC20E"},
+  {re:/metrobank/i, name:"Metrobank", c1:"#0A3A7A", c2:"#061F44", fg:"#fff"},
+  {re:/union ?bank/i, name:"UnionBank", c1:"#1B1F5E", c2:"#0B0D2E", fg:"#fff", designs:[["unionbank","Rewards"],["unionbank-miles","Miles+"],["unionbank-snr","S&R"],["unionbank-cashback","Cash Back"],["unionbank-mercury","Mercury"],["unionbank-shell","Shell Power"],["unionbank-u","U"],["unionbank-lazada","Lazada"]]},
+  {re:/land ?bank/i, name:"Landbank", c1:"#0E7A3B", c2:"#064A23", fg:"#fff"},
+  {re:/security ?bank/i, name:"Security Bank", c1:"#0077C8", c2:"#004A80", fg:"#fff"},
+  {re:/sea ?bank|mari ?bank/i, name:"MariBank", c1:"#F26A1B", c2:"#B8410A", fg:"#fff", designs:[["maribank","MariBank card"]]},
+  {re:/gotyme/i, name:"GoTyme", c1:"#0D1B2A", c2:"#123A4A", fg:"#58E6C6", designs:[["gotyme","GoTyme card"]]},
+  {re:/\buno\b/i, name:"UNO", c1:"#1A1A1A", c2:"#000000", fg:"#fff", designs:[["uno","UNO card"]]},
+  {re:/tonik/i, name:"Tonik", c1:"#6C4DF5", c2:"#3F27B8", fg:"#fff", designs:[["tonik","Tonik card"]]},
+  {re:/palawan/i, name:"PalawanPay", c1:"#0E8A3A", c2:"#075A25", fg:"#fff", designs:[["palawanpay","PalawanPay card"]]},
+  {re:/\bkomo\b/i, name:"Komo", c1:"#19C3B1", c2:"#0C8F82", fg:"#fff", designs:[["komo","Komo card"]]},
+  {re:/\bcimb\b/i, name:"CIMB", c1:"#C8102E", c2:"#7A0019", fg:"#fff", designs:[["cimb","CIMB card"]]},
+  {re:/\bpnb\b/i, name:"PNB", c1:"#1FA3B8", c2:"#0B6B7A", fg:"#fff", designs:[["pnb","PNB card"]]},
+  {re:/gotrade/i, name:"GoTrade", c1:"#1FAE7E", c2:"#0C6E4E", fg:"#fff", logo:"icons/logos/gotrade.png"},
+  {re:/shopee|spaylater|s ?pay/i, name:"Shopee", c1:"#EE4D2D", c2:"#B12A10", fg:"#fff"},
+  {re:/lazada|lazpay/i, name:"Lazada", c1:"#1A1F71", c2:"#0D1045", fg:"#fff"},
+  {re:/coins\.?ph/i, name:"Coins.ph", c1:"#1E5BFF", c2:"#0B34B0", fg:"#fff"},
+  {re:/\brcbc\b/i, name:"RCBC", c1:"#0A4AA0", c2:"#062C62", fg:"#fff"},
+  {re:/china ?bank/i, name:"China Bank", c1:"#C8102E", c2:"#7E0A1C", fg:"#fff"},
+  {re:/east ?west/i, name:"EastWest", c1:"#5B2C83", c2:"#371A50", fg:"#fff"},
+  {re:/home ?credit/i, name:"Home Credit", c1:"#E30613", c2:"#8F030B", fg:"#fff"},
+  {re:/atome/i, name:"Atome", c1:"#E9F542", c2:"#B9C51C", fg:"#111"},
+  {re:/billease/i, name:"Billease", c1:"#2B59C3", c2:"#173680", fg:"#fff"}
+];
 const brandOf = a => BRANDS.find(b => b.re.test(a.name || "") || b.re.test(a.platform || "")) || null;
 const darker = c => `color-mix(in oklch, ${c} 62%, #000)`;
 function acctLook(a){
   const b = a.color && a.customColor ? null : brandOf(a);
-  if (b) return {c1:b.c1, c2:b.c2, fg:b.fg, mark:b.name};
+  if (b) return {c1:b.c1, c2:b.c2, fg:b.fg, mark:b.name, logo:b.logo || ""};
   const c = a.color || COLORS[0];
   return {c1:c, c2:darker(c), fg:"#fff", mark:""};
 }
 const lookVars = L => `--c1:${L.c1};--c2:${L.c2};--fg:${L.fg}`;
+const logoOf = a => a.logo || brandOf(a)?.logo || "";
+/* the bank's real card design for this account, if we have one */
+function designOf(a){
+  const b = brandOf(a); if (!b?.designs) return null;
+  const pick = b.designs.find(d => d[0] === a.cardDesign) || b.designs.find(d => d[0] === (isCredit(a) && b.credit)) || b.designs[0];
+  return {id: pick[0], label: pick[1], src: `icons/cards/${pick[0]}.webp`};
+}
+const defaultStyle = a => designOf(a) ? "bank" : "gradient";
 /* Photos of your own cards: kept on this device only, so they never bloat the Sheet sync. */
 const ART_KEY = "pitaka-cardart";
 const artAll = () => { try { return JSON.parse(localStorage.getItem(ART_KEY)) || {}; } catch { return {}; } };
 const artGet = id => artAll()[id] || "";
 function artSet(id, data){ const m = artAll(); if (data) m[id] = data; else delete m[id];
   try { localStorage.setItem(ART_KEY, JSON.stringify(m)); return true; } catch { toast("Not enough space on this phone for that photo."); return false; } }
-const CARD_STYLES = [["gradient","Gradient"],["waves","Waves"],["rings","Rings"],["lines","Lines"],["mesh","Mesh"],["metal","Metal"],["plain","Plain"],["photo","Your card photo"]];
+const CARD_STYLES = [["bank","Bank’s card"],["gradient","Gradient"],["waves","Waves"],["rings","Rings"],["lines","Lines"],["mesh","Mesh"],["metal","Metal"],["plain","Plain"],["photo","Your card photo"]];
 const NETWORKS = {"":"None", visa:"VISA", mastercard:"Mastercard", jcb:"JCB", amex:"AMEX", unionpay:"UnionPay"};
 /* small tile used in lists and pickers (card-shaped for cards and PayLater) */
 function acctTile(a, extra=""){
   const L = acctLook(a), card = isCredit(a) ? " is-card" : "";
-  if (a.logo) return `<span class="atile has-logo${card}${extra}" aria-hidden="true"><img src="${esc(a.logo)}" alt=""></span>`;
+  const lg = logoOf(a);
+  if (lg) return `<span class="atile has-logo${card}${extra}" aria-hidden="true"><img src="${esc(lg)}" alt="" loading="lazy" decoding="async"></span>`;
   const m = L.mark ? L.mark.replace(/[^A-Za-z0-9]/g,"") : "";
   const txt = m.length <= 4 ? m : m.slice(0,1);
   return `<span class="atile${card}${extra}" style="${lookVars(L)}" aria-hidden="true">${txt ? `<b class="len${Math.min(4,txt.length)}">${esc(txt)}</b>` : icon(KIND[a.kind].icon)}</span>`;
@@ -2363,19 +2392,24 @@ function cardSub(a){
 function walletCard(a, art){
   const L = acctLook(a), d = displayAmount(a), debt = isDebt(a);
   art = art ?? artGet(a.id);
-  const style = a.cardStyle === "photo" && !art ? "gradient" : (a.cardStyle || "gradient");
-  const bg = style === "photo" ? `;background-image:url('${art}')` : "";
+  const design = designOf(a);
+  let style = a.cardStyle || defaultStyle(a);
+  if (style === "photo" && !art) style = design ? "bank" : "gradient";
+  if (style === "bank" && !design) style = "gradient";
+  const img = style === "photo" ? art : style === "bank" ? design.src : "";
+  const bg = img ? `<img class="wc-art" src="${esc(img)}" alt="" loading="lazy" decoding="async">` : "";
   const net = a.network && NETWORKS[a.network] ? `<span class="wc-net">${esc(NETWORKS[a.network])}</span>` : "";
   const l4 = /^\d{4}$/.test(a.last4 || "") ? `<span class="wc-l4">•••• ${a.last4}</span>` : "";
-  const brandTop = a.logo ? `<img class="wc-logo" src="${esc(a.logo)}" alt="">` : L.mark ? `<span class="wc-mark">${esc(L.mark)}</span>` : `<span class="wc-ic">${icon(KIND[a.kind].icon)}</span>`;
-  const showName = !L.mark || a.name.trim().toLowerCase() !== L.mark.toLowerCase();
+  const brandTop = logoOf(a) ? `<img class="wc-logo" src="${esc(logoOf(a))}" alt="">` : L.mark ? `<span class="wc-mark">${esc(L.mark)}</span>` : `<span class="wc-ic">${icon(KIND[a.kind].icon)}</span>`;
+  const showName = !L.mark || !!logoOf(a) || a.name.trim().toLowerCase() !== L.mark.toLowerCase();
   const deco = (L.mark || a.name || "?").trim().charAt(0).toUpperCase();
   const amt = debt ? d.text.replace("−","") : pesoShort(calc.res[a.id].value);
   const sub = cardSub(a);
-  return `<button class="wcard st-${style}${debt?" is-debt":""}" data-open="${a.id}" style="${lookVars(L)}${bg}" aria-label="${esc(a.name)}, ${debt?"you owe":"balance"} ${esc(amt)}">
+  const pic = style === "photo" || style === "bank";
+  return `<button class="wcard st-${style}${pic?" has-art":""}${debt?" is-debt":""}" data-open="${a.id}" style="${lookVars(L)}" aria-label="${esc(a.name)}, ${debt?"you owe":"balance"} ${esc(amt)}">${bg}
     <span class="wc-deco" aria-hidden="true">${esc(deco)}</span>
-    <span class="wc-top">${style === "photo" ? "<span></span>" : brandTop}<span class="wc-tr">${net}<span class="wc-chip" aria-hidden="true"></span></span></span>
-    <span class="wc-bottom"><span class="wc-name">${esc(showName || style === "photo" ? a.name : (a.kind==="invest" ? "Value" : "Balance"))}${l4}</span>
+    <span class="wc-top">${pic ? "<span></span>" : brandTop}<span class="wc-tr">${net}<span class="wc-chip" aria-hidden="true"></span></span></span>
+    <span class="wc-bottom"><span class="wc-name">${esc(showName || pic ? a.name : (a.kind==="invest" ? "Value" : "Balance"))}${l4}</span>
       <span class="wc-amt">${esc(amt)}</span>${sub ? `<span class="wc-sub">${esc(sub)}</span>` : ""}</span></button>`;
 }
 
@@ -3338,7 +3372,7 @@ $("#acct-form").onsubmit = e => {
   if (!name && (kind==="lent"||kind==="borrowed")) name = person ? (kind==="lent" ? `Lent to ${person}` : `Borrowed from ${person}`) : "";
   if (!name) return err(kind==="lent"||kind==="borrowed" ? "Add the person’s name." : "Give the account a name.");
   const a = {name, kind, logo: lookState.logo || undefined, customColor: lookState.custom || undefined,
-    cardStyle: lookState.style && lookState.style !== "gradient" ? lookState.style : undefined,
+    cardStyle: lookState.style || undefined, cardDesign: lookState.design || undefined,
     last4: /^\d{4}$/.test($("#a-last4").value.trim()) ? $("#a-last4").value.trim() : undefined,
     network: $("#a-net").value || undefined};
   if (lookState.custom && lookState.color) a.color = lookState.color;
@@ -6843,16 +6877,23 @@ let lookState = {logo:"", color:"", custom:false};
 function lookDraft(){
   return {name: $("#a-name").value.trim() || "Account", kind: $("#a-kind").value, platform: $("#a-platform").value,
     logo: lookState.logo, color: lookState.color || COLORS[0], customColor: lookState.custom, id:"_preview",
-    cardStyle: lookState.style, last4: $("#a-last4").value.trim(), network: $("#a-net").value};
+    cardStyle: lookState.style, cardDesign: lookState.design, last4: $("#a-last4").value.trim(), network: $("#a-net").value};
 }
 function drawLook(){
   const a = lookDraft(), branded = !!brandOf(a);
   const prevCalc = calc.res["_preview"]; calc.res["_preview"] = {value: 0, today: 0};
   $("#a-look-prev").innerHTML = walletCard(a, lookState.art).replace("<button", "<span").replace(/<\/button>$/, "</span>");
   if (prevCalc) calc.res["_preview"] = prevCalc; else delete calc.res["_preview"];
-  $("#a-styles").innerHTML = CARD_STYLES.map(([k, n]) => `<button type="button" role="radio" data-style="${k}" aria-checked="${(lookState.style||"gradient")===k}">${esc(n)}</button>`).join("");
-  $("#a-art-row").hidden = lookState.style !== "photo";
-  $("#a-colors").hidden = $("#a-color-label").hidden = lookState.style === "photo";
+  const b = brandOf(a), hasDesigns = !!b?.designs;
+  if (lookState.style === "bank" && !hasDesigns) lookState.style = "gradient";
+  const cur = lookState.style || defaultStyle(a);
+  $("#a-styles").innerHTML = CARD_STYLES.filter(([k]) => k !== "bank" || hasDesigns).map(([k, n]) => `<button type="button" role="radio" data-style="${k}" aria-checked="${cur===k}">${esc(n)}</button>`).join("");
+  const showDesigns = cur === "bank" && hasDesigns && b.designs.length > 1;
+  $("#a-designs").hidden = !showDesigns;
+  if (showDesigns) { const sel = designOf(a)?.id;
+    $("#a-designs").innerHTML = b.designs.map(([id, label]) => `<button type="button" role="radio" data-design="${id}" aria-checked="${id===sel}"><img src="icons/cards/${id}.webp" alt="" loading="lazy" decoding="async"><span>${esc(label)}</span></button>`).join(""); }
+  $("#a-art-row").hidden = cur !== "photo";
+  $("#a-colors").hidden = $("#a-color-label").hidden = cur === "photo" || cur === "bank";
   $("#a-art-del").hidden = !lookState.art;
   $("#a-art-btn").textContent = lookState.art ? "Change photo" : "Choose a photo of your card";
   $("#a-logo-del").hidden = !lookState.logo;
@@ -6863,15 +6904,16 @@ function drawLook(){
 }
 const _fillAcct = fillAcct;
 fillAcct = function(a){ _fillAcct(a);
-  lookState = {logo: a.logo || "", color: a.color || "", custom: !!a.customColor, style: a.cardStyle || "gradient", art: a.id ? artGet(a.id) : ""};
+  lookState = {logo: a.logo || "", color: a.color || "", custom: !!a.customColor, style: a.cardStyle || "", design: a.cardDesign || "", art: a.id ? artGet(a.id) : ""};
   $("#a-last4").value = a.last4 || ""; $("#a-net").value = a.network || (a.kind === "credit" ? "" : "");
   drawLook(); };
 $("#a-last4").addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); drawLook(); });
 $("#a-net").addEventListener("change", drawLook);
 $("#a-styles").onclick = e => { const b = e.target.closest("[data-style]"); if (!b) return;
   lookState.style = b.dataset.style; drawLook(); if (lookState.style === "photo" && !lookState.art) $("#a-art-file").click(); };
+$("#a-designs").onclick = e => { const b = e.target.closest("[data-design]"); if (!b) return; lookState.design = b.dataset.design; lookState.style = "bank"; drawLook(); };
 $("#a-art-btn").onclick = () => $("#a-art-file").click();
-$("#a-art-del").onclick = () => { lookState.art = ""; lookState.style = "gradient"; drawLook(); };
+$("#a-art-del").onclick = () => { lookState.art = ""; lookState.style = ""; drawLook(); };
 $("#a-art-file").onchange = async e => {
   const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
   try {
