@@ -1428,3 +1428,13 @@ button,a,[role="button"],input,select,label{touch-action:manipulation}
 .home-more[open]>summary svg{transform:rotate(180deg)}
 .home-more[open]>summary{margin-bottom:var(--s-2)}
 @media (prefers-reduced-motion:reduce){.home-more>summary svg{transition:none}}
+
+/* Summary lives inside Plan */
+#v-summary .plan-title{margin-bottom:var(--s-3)}
+#sum-tabs{margin-bottom:var(--s-4)}
+#v-summary .month-title{font-size:1.3rem;margin:0}
+.review-link{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;margin:var(--s-2) 0 var(--s-3);padding:10px 14px;border-radius:var(--r-md);
+  border:var(--hair,1px solid var(--line));background:var(--surface);color:var(--text);font-weight:600;text-align:left}
+.review-link svg{width:18px;height:18px;color:var(--brand);flex:none}
+.review-link .chev{margin-left:auto}
+.review-link .chev svg{transform:rotate(-90deg);color:var(--text-2)}

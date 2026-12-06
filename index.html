@@ -77,7 +77,10 @@
 
   <!-- SUMMARY -->
   <section id="v-summary" hidden aria-label="Summary">
-    <div class="monthnav"><h1 class="page-title" id="m-label">This month</h1><div class="arrows"><button id="m-prev" aria-label="Previous month">‹</button><button id="m-next" aria-label="Next month">›</button></div></div>
+    <h1 class="page-title plan-title">Plan</h1>
+    <div class="seg" id="sum-tabs" role="group" aria-label="Plan sections"><button type="button" data-ptab="month" aria-pressed="false">Month</button><button type="button" data-ptab="bills" aria-pressed="false">Bills</button><button type="button" data-ptab="goals" aria-pressed="false">Goals</button><button type="button" data-ptab="summary" aria-pressed="true">Summary</button></div>
+    <div class="monthnav"><h2 class="page-title month-title" id="m-label">This month</h2><div class="arrows"><button id="m-prev" aria-label="Previous month">‹</button><button id="m-next" aria-label="Next month">›</button></div></div>
+    <button type="button" class="review-link" data-review><span data-icon="book" aria-hidden="true"></span><span>Last month in review</span><span data-icon="down" aria-hidden="true" class="chev"></span></button>
     <div class="kpis" id="kpis"></div>
     <div class="section"><div class="section-h"><h2>Income and spending</h2></div>
       <div class="bars6" id="bars6"></div>
@@ -97,7 +100,7 @@
   <!-- PLAN -->
   <section id="v-plan" hidden aria-label="Plan">
     <h1 class="page-title">Plan</h1>
-    <div class="seg" id="pl-tabs" role="group" aria-label="Plan sections"><button type="button" data-ptab="month" aria-pressed="true">Month</button><button type="button" data-ptab="bills" aria-pressed="false">Bills</button><button type="button" data-ptab="goals" aria-pressed="false">Goals</button></div>
+    <div class="seg" id="pl-tabs" role="group" aria-label="Plan sections"><button type="button" data-ptab="month" aria-pressed="true">Month</button><button type="button" data-ptab="bills" aria-pressed="false">Bills</button><button type="button" data-ptab="goals" aria-pressed="false">Goals</button><button type="button" data-ptab="summary" aria-pressed="false">Summary</button></div>
     <div id="pl-body"></div>
   </section>
   </main>
@@ -133,14 +136,11 @@
     <button class="d-item" data-go="accounts"><span data-icon="wallet"></span>Accounts</button>
     <button class="d-item" data-go="activity"><span data-icon="list"></span>Activity</button>
     <button class="d-item" data-go="plan"><span data-icon="target"></span>Plan</button>
-    <button class="d-item" data-go="summary"><span data-icon="chart"></span>Monthly summary</button>
   </nav>
   <nav aria-label="Plan and track">
     <button class="d-item" data-dr="budgets"><span data-icon="piggy"></span>Budgets</button>
     <button class="d-item" data-dr="subs"><span data-icon="tv"></span>Subscriptions</button>
     <button class="d-item" data-dr="recs"><span data-icon="clock"></span>Scheduled</button>
-    <button class="d-item" data-dr="fplan"><span data-icon="star"></span>Financial plan</button>
-    <button class="d-item" data-review><span data-icon="book"></span>Monthly review</button>
   </nav>
   <nav aria-label="Manage">
     <button class="d-item" data-balcheck><span data-icon="sync"></span>Check balances</button>

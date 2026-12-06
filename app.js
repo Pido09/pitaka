@@ -2961,7 +2961,7 @@ SUM_SECS.forEach(x => { const el = sumSec(x.id); if (el) el.dataset.sec = x.id; 
 function ensureSum(){ if (!state) return; if (!Array.isArray(state.summaryLayout)) state.summaryLayout = SUM_DEFAULT.map(id=>({id, on:true})); SUM_SECS.forEach(x => { if (!state.summaryLayout.some(s=>s.id===x.id)) state.summaryLayout.push({id:x.id, on:true}); }); }
 function applySumLayout(){
   ensureSum();
-  const host = $("#v-summary"), anchor = host.querySelector(".monthnav");
+  const host = $("#v-summary"), anchor = host.querySelector(".review-link") || host.querySelector(".monthnav");
   let after = anchor;
   state.summaryLayout.forEach(s => { const el = sumSec(s.id); if (!el) return; el.hidden = !s.on; after.after(el); after = el; });
   // the first visible block shouldn't carry a big top margin
@@ -4658,6 +4658,14 @@ applyPrefs(); processRecurring(); render(); setSync("On this device", "ok"); idb
 setTimeout(() => { const sp = document.getElementById("splash"); if (!sp) return; sp.classList.add("hide"); setTimeout(() => sp.remove(), 400); }, Math.max(0, 1100 - performance.now()));
 setInterval(() => { if (todayStr() !== (calc?.history.at(-1)?.[0])) { processRecurring(); render(); } }, 60000);
 bootSync();
+
+/* ---------- Plan and Summary are one place: Month · Bills · Goals · Summary ---------- */
+$("#pl-tabs").addEventListener("click", e => { if (!e.target.closest('[data-ptab="summary"]')) return; e.stopImmediatePropagation(); go("summary"); }, true);
+$("#sum-tabs").addEventListener("click", e => { const b = e.target.closest("[data-ptab]"); if (!b || b.dataset.ptab === "summary") return; planTab = b.dataset.ptab; go("plan"); });
+{ const _goPlan = go;
+  go = function(v){ _goPlan(v);
+    if (v === "summary") $$('.nav button[data-go="plan"], .drawer [data-go="plan"]').forEach(b => b.setAttribute("aria-current", "page"));
+  }; }
 
 /* ---------- Accounts: cards or list ---------- */
 $("#acct-view").onclick = e => { const b = e.target.closest("[data-view]"); if (!b) return; state.prefs.acctView = b.dataset.view; saveLocal(); renderAccounts(true); };

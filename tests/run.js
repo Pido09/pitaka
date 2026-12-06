@@ -143,6 +143,28 @@ const tests = {
     if (errors.length) throw new Error(errors.join(" | "));
   },
 
+  async "Plan holds Summary: tabs switch both ways, Plan stays highlighted, review opens"(b){
+    const {page, ctx, errors} = await open(b);
+    await go(page, "plan"); await page.waitForTimeout(300);
+    await page.click('#pl-tabs [data-ptab="summary"]'); await page.waitForTimeout(400);
+    let r = await page.evaluate(() => ({sum: !document.querySelector("#v-summary").hidden, plan: !document.querySelector("#v-plan").hidden,
+      nav: document.querySelector('.nav [data-go="plan"]').getAttribute("aria-current")}));
+    if (!r.sum || r.plan || r.nav !== "page") throw new Error("Summary tab: " + JSON.stringify(r));
+    const above = await page.evaluate(() => document.querySelector("#v-summary .review-link").getBoundingClientRect().top < document.querySelector("#kpis").getBoundingClientRect().top);
+    if (!above) throw new Error("'Last month in review' isn't at the top of the summary");
+    await page.click("#v-summary [data-review]"); await page.waitForTimeout(500);
+    if (!(await page.evaluate(() => document.querySelector("#d-review")?.open))) throw new Error("Last month in review didn't open");
+    await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+    await page.click('#sum-tabs [data-ptab="bills"]'); await page.waitForTimeout(400);
+    r = await page.evaluate(() => ({plan: !document.querySelector("#v-plan").hidden, sum: !document.querySelector("#v-summary").hidden,
+      tab: document.querySelector('#pl-tabs [aria-pressed="true"]')?.dataset.ptab}));
+    if (!r.plan || r.sum || r.tab !== "bills") throw new Error("Back to Bills: " + JSON.stringify(r));
+    const menu = await page.evaluate(() => [...document.querySelectorAll("#drawer .d-item")].map(b => b.textContent.trim()));
+    await ctx.close();
+    for (const gone of ["Monthly summary", "Monthly review", "Financial plan"]) if (menu.some(t => t.startsWith(gone))) throw new Error(`menu still lists ${gone}`);
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
   async "no sideways scrolling or clipped amounts on small phones"(b){
     const problems = [];
     for (const [width, size] of [[320,"default"],[390,"large"]]) {
