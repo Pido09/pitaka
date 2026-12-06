@@ -1415,3 +1415,16 @@ button,a,[role="button"],input,select,label{touch-action:manipulation}
 /* full table on wider screens: let the account name wrap so the numbers fit without sideways scrolling */
 .tbl-wrap td:first-child{white-space:normal;min-width:7.5em}
 .tbl-wrap th,.tbl-wrap td{padding-left:10px;padding-right:10px}
+
+/* Home: sections beyond the first six fold under "More on Home" */
+.home-more{margin-top:var(--s-6)}
+.home-more>summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:56px;padding:12px 16px;border-radius:var(--r-md);
+  background:var(--surface);border:var(--hair,1px solid var(--line));cursor:pointer}
+.home-more>summary::-webkit-details-marker{display:none}
+.home-more .hm-t{font-weight:700;display:flex;align-items:center;gap:8px;flex:none}
+.home-more .hm-n{font-size:.75rem;font-weight:700;min-width:22px;height:22px;padding:0 6px;border-radius:99px;display:inline-grid;place-items:center;background:var(--surface-2);color:var(--text-2)}
+.home-more .hm-s{flex:1;min-width:0;font-size:.82rem;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.home-more>summary svg{width:18px;height:18px;flex:none;color:var(--text-2);transition:transform .2s}
+.home-more[open]>summary svg{transform:rotate(180deg)}
+.home-more[open]>summary{margin-bottom:var(--s-2)}
+@media (prefers-reduced-motion:reduce){.home-more>summary svg{transition:none}}

@@ -131,6 +131,18 @@ const tests = {
     if (!open_) throw new Error("account settings closed when the picker was cancelled");
   },
 
+  async "Home shows at most 6 sections; the rest fold under More and remember being opened"(b){
+    const {page, ctx, errors} = await open(b);
+    await page.evaluate(() => { try { localStorage.removeItem("pitaka-home-more"); } catch {} }); await page.reload(); await page.waitForTimeout(900);
+    const r = await page.evaluate(() => ({shown: document.querySelectorAll("#dash > .tile").length, more: !!document.querySelector("#home-more"), open: document.querySelector("#home-more")?.open}));
+    if (r.shown > 6) throw new Error(`${r.shown} sections shown before More`);
+    if (r.more) { if (r.open) throw new Error("More should start closed");
+      await page.click("#home-more summary"); await page.reload(); await page.waitForTimeout(900);
+      if (!(await page.evaluate(() => document.querySelector("#home-more")?.open))) throw new Error("More didn't stay open after reload"); }
+    await ctx.close();
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
   async "no sideways scrolling or clipped amounts on small phones"(b){
     const problems = [];
     for (const [width, size] of [[320,"default"],[390,"large"]]) {

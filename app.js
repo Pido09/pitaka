@@ -707,9 +707,18 @@ function greetHtml(){
   else { const list = QUIPS[part], seed = Number(today.replace(/-/g,"")) + h; quip = list[seed % list.length]; }
   return `<h1>${hello}, <button class="name" data-editname aria-label="Change your name, currently ${esc(state.name)}">${esc(state.name)}</button></h1>${state.prefs.quips?`<p>${esc(quip)}</p>`:""}`;
 }
+/* Home shows the first few sections you have on; the rest fold under "More on Home" so the page stays short. */
+const HOME_FIRST = 6, MORE_KEY = "pitaka-home-more";
 function renderDash(){
   $("#greet").innerHTML = greetHtml();
-  $("#dash").innerHTML = state.dashboard.filter(d=>d.on && TILE[d.id]).map(d => { const h = TILE[d.id](); return h ? `<div class="tile" data-tile="${d.id}">${h}</div>` : ""; }).join("");
+  const tiles = state.dashboard.filter(d=>d.on && TILE[d.id]).map(d => { const h = TILE[d.id](); return h ? {id:d.id, html:`<div class="tile" data-tile="${d.id}">${h}</div>`} : null; }).filter(Boolean);
+  const first = tiles.slice(0, HOME_FIRST), rest = tiles.slice(HOME_FIRST);
+  let open = false; try { open = localStorage.getItem(MORE_KEY) === "1"; } catch {}
+  const names = rest.map(t => DASH_TILES.find(x => x.id === t.id)?.name).filter(Boolean);
+  $("#dash").innerHTML = first.map(t => t.html).join("") + (rest.length ? `<details class="home-more" id="home-more"${open?" open":""}>
+    <summary><span class="hm-t">More on Home <span class="hm-n">${rest.length}</span></span><span class="hm-s">${esc(names.slice(0,3).join(", "))}${names.length>3?"…":""}</span>${icon("down")}</summary>
+    ${rest.map(t => t.html).join("")}</details>` : "");
+  $("#home-more")?.addEventListener("toggle", e => { try { localStorage.setItem(MORE_KEY, e.target.open ? "1" : "0"); } catch {} });
 }
 function catBarRow(c, v, total){
   const cat = catOf(c), lim = cat?.limit;
