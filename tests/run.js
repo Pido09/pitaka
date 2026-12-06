@@ -92,7 +92,7 @@ const tests = {
       await page.evaluate(([s, u]) => { localStorage.setItem("pitaka-state-v1", JSON.stringify(s)); localStorage.setItem("pitaka-sync", JSON.stringify({url:u, token:"t", base:1000, dirty:true})); },
         [{...base, name:"PhoneName", updated: phoneNewer ? 3000 : 1500}, SHEET]);
       await page.reload(); await page.waitForTimeout(1800);
-      const dialog = await page.evaluate(() => document.querySelector("#d-conflict").open);
+      const dialog = await page.evaluate(() => document.querySelector("#d-conflict")?.open);
       const phone = (await lsState(page)).name;
       const want = phoneNewer ? "PhoneName" : "SheetName";
       if (dialog) throw new Error("the 'which version' dialog still opened");
