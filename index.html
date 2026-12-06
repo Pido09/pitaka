@@ -560,7 +560,8 @@
       <button type="button" class="chip" data-day="1" aria-pressed="false">Yesterday</button>
       <input type="date" id="t-date" aria-label="Pick a date" style="flex:1.3;min-height:38px;padding:6px 10px;border-radius:999px">
     </div>
-    <label for="t-note">Note</label><input id="t-note" placeholder="Optional, like “Jollibee with friends”">
+    <label for="t-note">Note</label><input id="t-note" placeholder="Optional, like “Jollibee with friends”" autocomplete="off">
+    <div class="note-chips" id="t-notes" role="group" aria-label="Recent notes" hidden></div>
     <label class="check" id="t-astpl-wrap"><input type="checkbox" id="t-astpl"> Save as a template for next time</label>
     <div id="t-tplname-wrap" hidden><label for="t-tplname">Template name</label><input id="t-tplname" placeholder="e.g. Lunch, Jeep fare, Parents"></div>
     <div class="err" id="t-err" role="alert"></div>

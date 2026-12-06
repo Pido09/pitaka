@@ -1438,3 +1438,8 @@ button,a,[role="button"],input,select,label{touch-action:manipulation}
 .review-link svg{width:18px;height:18px;color:var(--brand);flex:none}
 .review-link .chev{margin-left:auto}
 .review-link .chev svg{transform:rotate(-90deg);color:var(--text-2)}
+
+/* recent notes under the Note field */
+.note-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.note-chips .chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;color:var(--text)}
+.note-chips .chip .nc-amt{color:var(--text-2);font-weight:600;font-variant-numeric:tabular-nums}

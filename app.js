@@ -4659,6 +4659,44 @@ setTimeout(() => { const sp = document.getElementById("splash"); if (!sp) return
 setInterval(() => { if (todayStr() !== (calc?.history.at(-1)?.[0])) { processRecurring(); render(); } }, 60000);
 bootSync();
 
+/* ---------- Add transaction: recent notes as one-tap chips (and autocomplete as you type) ---------- */
+function noteSuggestions(type, q){
+  const since = ymd(addDays(new Date(), -120)), now = Date.now(), groups = new Map();
+  for (const t of state.txns) {
+    if (t.type !== type || !t.note || !t.note.trim() || t.date < since) continue;
+    const key = t.note.trim().toLowerCase(), g = groups.get(key);
+    const ageDays = (now - new Date(t.date + "T12:00").getTime()) / 864e5;
+    const w = 1 + Math.max(0, 1 - ageDays / 120);                  // recent uses count a little more
+    if (!g) groups.set(key, {note: t.note.trim(), score: w, last: t});
+    else { g.score += w; if (t.date > g.last.date || (t.date === g.last.date && (t.ts||0) > (g.last.ts||0))) g.last = t; }
+  }
+  const s = (q || "").trim().toLowerCase();
+  return [...groups.values()].filter(g => !s || (g.note.toLowerCase().includes(s) && g.note.toLowerCase() !== s))
+    .sort((a, b) => (s ? (b.note.toLowerCase().startsWith(s) - a.note.toLowerCase().startsWith(s)) : 0) || b.score - a.score).slice(0, 6);
+}
+function drawNoteChips(){
+  const box = $("#t-notes"); if (!box) return;
+  if (editingTx || ttype === "transfer") { box.hidden = true; return; }
+  const list = noteSuggestions(ttype, $("#t-note").value);
+  box.hidden = !list.length;
+  box.innerHTML = list.map((g, i) => `<button type="button" class="chip" data-note-i="${i}">${esc(g.note)}<span class="nc-amt">${esc(pesoShort(Number(g.last.amount)))}</span></button>`).join("");
+  box._list = list;
+}
+$("#t-note").addEventListener("input", drawNoteChips);
+$("#t-notes").addEventListener("click", e => {
+  const b = e.target.closest("[data-note-i]"); if (!b) return;
+  const g = $("#t-notes")._list?.[+b.dataset.noteI]; if (!g) return;
+  const t = g.last;
+  $("#t-note").value = g.note;
+  if (t.category && state.categories.some(c => c.name === t.category)) { tcat = t.category; renderCats(); }
+  const sel = ttype === "income" ? $("#t-to") : $("#t-from"), acc = ttype === "income" ? t.to : t.from;
+  if (acc && acctById(acc) && [...sel.options].some(o => o.value === acc)) { sel.value = acc; sel.dispatchEvent(new Event("change", {bubbles:true})); }
+  if (!(num($("#t-amt").value) > 0)) { $("#t-amt").value = Number(t.amount).toFixed(2); $("#t-amt").dispatchEvent(new Event("input", {bubbles:true})); }
+  drawNoteChips();
+});
+{ const _openTxnNotes = openTxn; openTxn = function(pre){ _openTxnNotes(pre); drawNoteChips(); }; }
+{ const _setTypeNotes = setType; setType = function(t){ _setTypeNotes(t); drawNoteChips(); }; }
+
 /* ---------- Plan and Summary are one place: Month · Bills · Goals · Summary ---------- */
 $("#pl-tabs").addEventListener("click", e => { if (!e.target.closest('[data-ptab="summary"]')) return; e.stopImmediatePropagation(); go("summary"); }, true);
 $("#sum-tabs").addEventListener("click", e => { const b = e.target.closest("[data-ptab]"); if (!b || b.dataset.ptab === "summary") return; planTab = b.dataset.ptab; go("plan"); });

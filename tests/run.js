@@ -165,6 +165,30 @@ const tests = {
     if (errors.length) throw new Error(errors.join(" | "));
   },
 
+  async "recent notes: tap a chip to fill note, category, account and amount; typing filters"(b){
+    const {page, ctx, errors} = await open(b);
+    await page.click("#fab"); await page.waitForTimeout(500);
+    const chips = await page.evaluate(() => [...document.querySelectorAll("#t-notes .chip")].map(c => c.textContent));
+    if (!chips.some(c => c.startsWith("Jollibee with friends"))) throw new Error("no recent-note chip: " + JSON.stringify(chips));
+    const last = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem("pitaka-state-v1"));
+      return s.txns.filter(t => t.type === "expense" && t.note === "Jollibee with friends").sort((a,b) => b.date.localeCompare(a.date) || b.ts - a.ts)[0]; });
+    await page.fill("#t-amt", ""); await page.fill("#t-note", "jol"); await page.waitForTimeout(150);
+    const filtered = await page.evaluate(() => [...document.querySelectorAll("#t-notes .chip")].map(c => c.textContent));
+    if (!filtered.length || !filtered.every(c => c.toLowerCase().includes("jol"))) throw new Error("typing didn't filter: " + JSON.stringify(filtered));
+    await page.click("#t-notes .chip"); await page.waitForTimeout(150);
+    const f = await page.evaluate(() => ({note: document.querySelector("#t-note").value, amt: document.querySelector("#t-amt").value,
+      from: document.querySelector("#t-from").value, cat: document.querySelector("#t-cats [aria-pressed=true]")?.dataset.cat}));
+    if (f.note !== "Jollibee with friends" || Number(f.amt) !== last.amount || f.from !== last.from || f.cat !== last.category)
+      throw new Error(`filled ${JSON.stringify(f)}; expected ${JSON.stringify({amount:last.amount, from:last.from, category:last.category})}`);
+    await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+    await page.evaluate(() => document.querySelector('[data-go="activity"]').click()); await page.waitForTimeout(400);
+    await page.click("#act-list button.row"); await page.waitForTimeout(500);
+    const hiddenWhileEditing = await page.evaluate(() => document.querySelector("#d-txn").open ? document.querySelector("#t-notes").hidden : "sheet not open");
+    await ctx.close();
+    if (hiddenWhileEditing !== true) throw new Error("chips should be hidden while editing: " + hiddenWhileEditing);
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
   async "no sideways scrolling or clipped amounts on small phones"(b){
     const problems = [];
     for (const [width, size] of [[320,"default"],[390,"large"]]) {
