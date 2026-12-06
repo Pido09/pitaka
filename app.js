@@ -718,6 +718,8 @@ function renderDash(){
   $("#dash").innerHTML = first.map(t => t.html).join("") + (rest.length ? `<details class="home-more" id="home-more"${open?" open":""}>
     <summary><span class="hm-t">More on Home <span class="hm-n">${rest.length}</span></span><span class="hm-s">${esc(names.slice(0,3).join(", "))}${names.length>3?"…":""}</span>${icon("down")}</summary>
     ${rest.map(t => t.html).join("")}</details>` : "");
+  // save on the tap itself (the toggle event fires a moment later, after a quick reload or app switch it can be lost)
+  $("#home-more > summary")?.addEventListener("click", e => { try { localStorage.setItem(MORE_KEY, e.currentTarget.parentElement.open ? "0" : "1"); } catch {} });
   $("#home-more")?.addEventListener("toggle", e => { try { localStorage.setItem(MORE_KEY, e.target.open ? "1" : "0"); } catch {} });
 }
 function catBarRow(c, v, total){
