@@ -1,0 +1,11 @@
+{
+  "name": "pitaka",
+  "private": true,
+  "description": "Personal money tracker (PWA). The app itself needs no build; this file only sets up the tests.",
+  "scripts": {
+    "test": "node tests/run.js"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
