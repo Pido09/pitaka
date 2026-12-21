@@ -34,12 +34,13 @@ function seed(s){
   return s;
 }
 
-async function open(browser, {width=390, scheme="light", size="default", data=true, route}={}){
-  const ctx = await browser.newContext({viewport:{width, height:844}, colorScheme:scheme, serviceWorkers:"block", reducedMotion:"reduce"});
+async function open(browser, {width=390, height=844, scheme="light", size="default", data=true, route, query=""}={}){
+  const ctx = await browser.newContext({viewport:{width, height}, colorScheme:scheme, serviceWorkers:"block", reducedMotion:"reduce"});
   const page = await ctx.newPage(); const errors = [];
   page.on("pageerror", e => errors.push(e.message));
+  page.on("console", m => { if (m.type() === "error" && !/favicon|ERR_INTERNET_DISCONNECTED|Failed to load resource.*fonts/i.test(m.text())) errors.push("console: " + m.text()); });
   if (route) await page.route(SHEET + "**", route);
-  await page.goto(BASE); await page.waitForTimeout(800);
+  await page.goto(BASE + query); await page.waitForTimeout(800);
   if (data) await page.evaluate(([seedSrc, size]) => {
     const s = JSON.parse(localStorage.getItem("pitaka-state-v1")); const seed = new Function("return " + seedSrc)();
     seed(s); s.prefs.size = size; localStorage.setItem("pitaka-state-v1", JSON.stringify(s));
@@ -205,6 +206,150 @@ const tests = {
       await ctx.close();
     }
     if (problems.length) throw new Error(problems.slice(0, 8).join("\n      "));
+  },
+
+  async "expense and income CRUD with Undo restores exact balances"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    const before = await page.evaluate(() => window.__pitaka.compute().res.gc.value);
+    await page.click("#fab"); await page.waitForTimeout(300);
+    await page.fill("#t-amt", "250.50");
+    await page.click('#t-from-wrap .apick [data-id="gc"]');
+    await page.click('#txn-form button[type=submit]'); await page.waitForTimeout(400);
+    const afterExp = await page.evaluate(() => window.__pitaka.compute().res.gc.value);
+    if (Math.abs((before - afterExp) - 250.50) > 0.01) throw new Error(`expense delta mismatch: ${before} -> ${afterExp}`);
+    await page.click("#toast-undo"); await page.waitForTimeout(300);
+    const undoneExp = await page.evaluate(() => window.__pitaka.compute().res.gc.value);
+    if (Math.abs(undoneExp - before) > 0.01) throw new Error(`expense undo mismatch: ${undoneExp} != ${before}`);
+    await page.click("#fab"); await page.waitForTimeout(300);
+    await page.click('#t-seg [data-type="income"]');
+    await page.fill("#t-amt", "1000");
+    await page.click('#t-to-wrap .apick [data-id="gc"]');
+    await page.click('#txn-form button[type=submit]'); await page.waitForTimeout(400);
+    const afterInc = await page.evaluate(() => window.__pitaka.compute().res.gc.value);
+    if (Math.abs((afterInc - before) - 1000) > 0.01) throw new Error(`income delta mismatch: ${before} -> ${afterInc}`);
+    await page.click("#toast-undo"); await page.waitForTimeout(300);
+    const undoneInc = await page.evaluate(() => window.__pitaka.compute().res.gc.value);
+    await ctx.close();
+    if (Math.abs(undoneInc - before) > 0.01) throw new Error(`income undo mismatch: ${undoneInc} != ${before}`);
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "update balance on daily savings lands on exact target"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    await go(page, "accounts"); await page.click('.wcard[data-open="mb"]'); await page.waitForTimeout(350);
+    await page.click('dialog[open] [data-bal="mb"]'); await page.waitForTimeout(350);
+    await page.fill("#b-amt", "50000");
+    await page.click('#bal-form button[type=submit]'); await page.waitForTimeout(400);
+    const got = await page.evaluate(() => window.__pitaka.compute().res.mb.value);
+    await ctx.close();
+    if (Math.abs(got - 50000) > 0.005) throw new Error(`expected exact 50000.00, got ${got}`);
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "credit card early payment updates dueNow and autopay never self-pays"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    const check = await page.evaluate(() => {
+      const p = window.__pitaka, ub = p.state.accounts.find(a => a.id === "ub");
+      const today = p.todayStr();
+      p.state.txns.push({id:"early1", ts:9999, type:"transfer", from:"gc", to:"ub", amount:500, date:today, note:"Early payment"});
+      const ci = p.cycleInfo(ub), dn = p.dueNow(ub);
+      const sp = p.firstSpendable();
+      p.state.prefs.defaultAcct = "ub";
+      const spDebtDefault = p.firstSpendable();
+      return {ciDue:ci.due, dn, paid:ci.paid, spKind:sp?.kind, spDebtId:spDebtDefault?.id};
+    });
+    await ctx.close();
+    if (check.paid < 500) throw new Error(`early payment not counted: paid=${check.paid}`);
+    if (Math.abs(check.ciDue - check.dn) > 0.01) throw new Error(`dueNow (${check.dn}) != cycleInfo.due (${check.ciDue})`);
+    if (check.spDebtId === "ub" || check.spKind === "credit") throw new Error(`firstSpendable returned debt account: ${JSON.stringify(check)}`);
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "investment buy without prior transfer shows real value (not ₱0)"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    await go(page, "accounts"); await page.click('.wcard[data-open="cp"]'); await page.waitForTimeout(350);
+    await page.click('dialog[open] [data-trade="cp"]'); await page.waitForTimeout(350);
+    await page.fill("#tr-sym", "BTC");
+    await page.fill("#tr-units", "0.01");
+    await page.fill("#tr-price", "5000000");
+    await page.click("#tr-save"); await page.waitForTimeout(450);
+    const val = await page.evaluate(() => window.__pitaka.compute().res.cp.value);
+    await ctx.close();
+    if (!(val >= 50000 - 1)) throw new Error(`expected real holding value >= 50000, got ${val}`);
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "first-connect sync loads existing Sheet data instead of overwriting with defaults"(b){
+    let saved = false;
+    const server = {state:null, updated:5000};
+    const route = async r => {
+      const q = JSON.parse(r.request().postData() || "{}");
+      let res = {ok:true, prices:{}};
+      if (q.action === "ping") res = {ok:true};
+      else if (q.action === "load") res = {ok:true, state:server.state, updated:server.updated};
+      else if (q.action === "save") { saved = true; server.state = q.state; res = {ok:true, updated:q.updated}; }
+      await r.fulfill({status:200, contentType:"application/json", body:JSON.stringify(res)});
+    };
+    const {page, ctx, errors} = await open(b, {route, data:false});
+    const base = await lsState(page);
+    server.state = {...base, name:"FromSheet", updated:5000};
+    await page.click("#menu-btn"); await page.waitForTimeout(300);
+    await page.click('#drawer [data-dr="settings"]'); await page.waitForTimeout(350);
+    await page.fill("#sy-url", SHEET);
+    await page.fill("#sy-token", "tok");
+    await page.click("#sy-connect"); await page.waitForTimeout(1000);
+    const localName = (await lsState(page)).name;
+    await ctx.close();
+    if (saved) throw new Error("first connect overwrote existing Sheet with empty defaults");
+    if (localName !== "FromSheet") throw new Error(`expected FromSheet, got ${localName}`);
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "PIN lock closes dialogs and stays usable in 667x375 landscape"(b){
+    const {page, ctx, errors} = await open(b, {width:667, height:375});
+    await page.click("#menu-btn"); await page.waitForTimeout(250);
+    await page.click('#drawer [data-dr="settings"]'); await page.waitForTimeout(300);
+    await page.click("#st-lock-on"); await page.waitForTimeout(250);
+    await page.fill("#ls-pin", "4829"); await page.click("#ls-save"); await page.waitForTimeout(200);
+    await page.fill("#ls-pin", "4829"); await page.click("#ls-save"); await page.waitForTimeout(400);
+    if (await page.isVisible("#ls-bio-no")) await page.click("#ls-bio-no");
+    await page.waitForTimeout(300);
+    await page.click("#fab"); await page.waitForTimeout(250);
+    await page.reload(); await page.waitForTimeout(800);
+    const state = await page.evaluate(() => ({
+      locked: !document.querySelector("#lock").hidden,
+      openDialogs: document.querySelectorAll("dialog[open]").length,
+      canScroll: document.querySelector("#lock").scrollHeight >= document.querySelector("#lock").clientHeight
+    }));
+    await page.locator('#lk-pad [data-lk="4"]').click();
+    await page.locator('#lk-pad [data-lk="8"]').click();
+    await page.locator('#lk-pad [data-lk="2"]').click();
+    await page.locator('#lk-pad [data-lk="9"]').click();
+    await page.waitForTimeout(700);
+    const unlocked = await page.evaluate(() => document.querySelector("#lock").hidden);
+    const navRects = await page.evaluate(() => [...document.querySelectorAll(".nav button")].map(b => {
+      const r = b.getBoundingClientRect();
+      return {label:b.textContent.trim() || b.getAttribute("aria-label"), left:r.left, right:r.right};
+    }));
+    await ctx.close();
+    if (!state.locked || state.openDialogs !== 0 || !state.canScroll) throw new Error(`bad lock state: ${JSON.stringify(state)}`);
+    if (!unlocked) throw new Error("PIN failed to unlock in landscape");
+    if (navRects.some(r => r.left < -1 || r.right > 668)) throw new Error(`landscape nav clipped: ${JSON.stringify(navRects)}`);
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "320px large-text sheets do not overflow horizontally"(b){
+    const {page, ctx, errors} = await open(b, {width:320, height:568, size:"large"});
+    const problems = [];
+    await page.click("#fab"); await page.waitForTimeout(350);
+    if (await page.evaluate(() => document.querySelector("#d-txn").scrollWidth > document.querySelector("#d-txn").clientWidth + 1)) problems.push("#d-txn overflows");
+    await page.keyboard.press("Escape"); await page.waitForTimeout(250);
+    await page.click("#menu-btn"); await page.waitForTimeout(250);
+    await page.click('#drawer [data-dr="settings"]'); await page.waitForTimeout(350);
+    if (await page.evaluate(() => document.querySelector("#d-settings").scrollWidth > document.querySelector("#d-settings").clientWidth + 1)) problems.push("#d-settings overflows");
+    await ctx.close();
+    if (problems.length) throw new Error(problems.join(" | "));
+    if (errors.length) throw new Error(errors.join(" | "));
   }
 };
 

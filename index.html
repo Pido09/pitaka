@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#F2F5F3">
+<meta name="theme-color" content="#F5F8F6">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -19,7 +19,7 @@
 </head>
 <body>
 <div id="splash" aria-hidden="true"><div class="sp-in">
-  <svg class="sp-logo" viewBox="0 0 88 88"><rect width="88" height="88" rx="20" fill="#0B5D45"/><rect x="20" y="25" width="40" height="8" rx="4" fill="#E3A01A"/><rect x="17" y="30" width="54" height="34" rx="8" fill="#fff"/><rect x="48" y="39" width="25" height="16" rx="6" fill="#F2F5F3"/><circle cx="57" cy="47" r="4.5" fill="#E3A01A"/></svg>
+  <svg class="sp-logo" viewBox="0 0 88 88"><rect width="88" height="88" rx="20" fill="#0B5D45"/><rect x="20" y="25" width="40" height="8" rx="4" fill="#E3A01A"/><rect x="17" y="30" width="54" height="34" rx="8" fill="#fff"/><rect x="48" y="39" width="25" height="16" rx="6" fill="#F5F8F6"/><circle cx="57" cy="47" r="4.5" fill="#E3A01A"/></svg>
   <div class="sp-name">pitaka</div>
   <div class="sp-by">Developed by <b>CloudyBoi</b></div>
 </div></div>
@@ -32,7 +32,7 @@
     <button type="button" data-lk="1">1</button><button type="button" data-lk="2">2</button><button type="button" data-lk="3">3</button>
     <button type="button" data-lk="4">4</button><button type="button" data-lk="5">5</button><button type="button" data-lk="6">6</button>
     <button type="button" data-lk="7">7</button><button type="button" data-lk="8">8</button><button type="button" data-lk="9">9</button>
-    <button type="button" class="fn" data-lk="bio" id="lk-bio" aria-label="Use fingerprint or face"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 11v3M8.5 8.5A5 5 0 0 1 17 12v1M7 12a5 5 0 0 0 .5 2.2M12 7a5 5 0 0 0-5 5M16 17c-.5 1-1.2 2-2 2.8M9.5 19.5A9 9 0 0 1 7 16M12 3a9 9 0 0 1 9 9v1M3 12a9 9 0 0 1 2.6-6.4"/></svg></button>
+    <button type="button" class="fn" data-lk="bio" id="lk-bio" aria-label="Use fingerprint or face"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 11v3M8.5 8.5A5 5 0 0 1 17 12v1M7 12a5 5 0 0 0 .5 2.2M12 7a5 5 0 0 0-5 5M16 17c-.5 1-1.2 2-2 2.8M9.5 19.5A9 9 0 0 1 7 16M12 3a9 9 0 0 1 9 9v1M3 12a9 9 0 0 1 2.6-6.4"/></svg></button>
     <button type="button" data-lk="0">0</button>
     <button type="button" class="fn" data-lk="del" aria-label="Delete">⌫</button>
   </div>
@@ -40,8 +40,8 @@
 </div>
 <div class="wrap">
   <header class="appbar">
-    <div class="appbar-left"><button class="menu-btn" id="menu-btn" aria-label="Open menu" aria-controls="drawer" aria-expanded="false"><span id="menu-avatar">👛</span></button><div class="brand">pitaka</div></div>
-    <div class="appbar-right"><div class="sync" id="sync" role="status">Loading</div><button class="eye-btn" id="eye-btn" aria-label="Hide amounts" aria-pressed="false"></button></div>
+    <div class="appbar-left"><button type="button" class="menu-btn" id="menu-btn" aria-label="Open menu" aria-controls="drawer" aria-expanded="false"><span id="menu-avatar">👛</span></button><div class="brand">pitaka</div></div>
+    <div class="appbar-right"><div class="sync" id="sync" role="status">Loading</div><button type="button" class="eye-btn" id="eye-btn" aria-label="Hide amounts" aria-pressed="false"></button></div>
   </header>
 
   <main>
@@ -49,12 +49,12 @@
   <section id="v-home" aria-label="Home">
     <div class="greet" id="greet"></div>
     <div id="dash"></div>
-    <div class="customize-wrap" style="gap:8px;flex-wrap:wrap"><button class="btn" data-go="summary">Monthly summary</button><button class="btn" id="dash-edit">Customize dashboard</button></div>
+    <div class="customize-wrap" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn" data-go="summary">Monthly summary</button><button type="button" class="btn" id="dash-edit">Customize dashboard</button></div>
   </section>
 
   <!-- ACCOUNTS -->
   <section id="v-accounts" hidden aria-label="Accounts">
-    <div class="section-h"><h1 class="page-title" style="margin:0">Accounts</h1><button class="btn" id="add-acct">Add account</button></div>
+    <div class="section-h"><h1 class="page-title" style="margin:0">Accounts</h1><button type="button" class="btn" id="add-acct">Add account</button></div>
     <div class="seg compact acct-view" id="acct-view" role="group" aria-label="Show accounts as"><button type="button" data-view="cards" aria-pressed="true">Cards</button><button type="button" data-view="list" aria-pressed="false">List</button></div>
     <div id="acct-list" style="margin-top:var(--s-4)"></div>
     <p class="note">Tap an account to see its details, update its balance, or change its settings.</p>
@@ -65,11 +65,11 @@
     <h1 class="page-title">Activity</h1>
     <div class="search"><span data-icon="search" aria-hidden="true"></span><input id="f-q" type="search" placeholder="Search notes, categories, people" aria-label="Search transactions"></div>
     <div class="chips" role="group" aria-label="Filter by type" id="f-type">
-      <button class="chip" data-ft="" aria-pressed="true">All</button>
-      <button class="chip" data-ft="expense" aria-pressed="false">Expenses</button>
-      <button class="chip" data-ft="income" aria-pressed="false">Income</button>
-      <button class="chip" data-ft="transfer" aria-pressed="false">Transfers</button>
-      <button class="chip" data-ft="adjust" aria-pressed="false">Balance updates</button>
+      <button type="button" class="chip" data-ft="" aria-pressed="true">All</button>
+      <button type="button" class="chip" data-ft="expense" aria-pressed="false">Expenses</button>
+      <button type="button" class="chip" data-ft="income" aria-pressed="false">Income</button>
+      <button type="button" class="chip" data-ft="transfer" aria-pressed="false">Transfers</button>
+      <button type="button" class="chip" data-ft="adjust" aria-pressed="false">Balance updates</button>
     </div>
     <select id="f-acct" aria-label="Filter by account" style="margin-bottom:var(--s-4)"></select>
     <div id="act-list"></div>
@@ -79,21 +79,21 @@
   <section id="v-summary" hidden aria-label="Summary">
     <h1 class="page-title plan-title">Plan</h1>
     <div class="seg" id="sum-tabs" role="group" aria-label="Plan sections"><button type="button" data-ptab="month" aria-pressed="false">Month</button><button type="button" data-ptab="bills" aria-pressed="false">Bills</button><button type="button" data-ptab="goals" aria-pressed="false">Goals</button><button type="button" data-ptab="summary" aria-pressed="true">Summary</button></div>
-    <div class="monthnav"><h2 class="page-title month-title" id="m-label">This month</h2><div class="arrows"><button id="m-prev" aria-label="Previous month">‹</button><button id="m-next" aria-label="Next month">›</button></div></div>
+    <div class="monthnav"><h2 class="page-title month-title" id="m-label">This month</h2><div class="arrows"><button type="button" id="m-prev" aria-label="Previous month">‹</button><button type="button" id="m-next" aria-label="Next month">›</button></div></div>
     <button type="button" class="review-link" data-review><span data-icon="book" aria-hidden="true"></span><span>Last month in review</span><span data-icon="down" aria-hidden="true" class="chev"></span></button>
     <div class="kpis" id="kpis"></div>
     <div class="section"><div class="section-h"><h2>Income and spending</h2></div>
       <div class="bars6" id="bars6"></div>
       <div class="legend"><span><i style="background:var(--brand)"></i>Income</span><span><i style="background:var(--neg)"></i>Spending</span></div></div>
-    <div class="section"><div class="section-h"><h2>Budgets</h2><button class="link" data-budgets>Details</button></div><div id="sum-budgets"></div></div>
-    <div class="section"><div class="section-h"><h2>Spending by category</h2><button class="link" id="manage-cats">Categories</button></div><div id="cat-list"></div><p class="note">Tap a category to see its trend and set a monthly limit.</p></div>
+    <div class="section"><div class="section-h"><h2>Budgets</h2><button type="button" class="link" data-budgets>Details</button></div><div id="sum-budgets"></div></div>
+    <div class="section"><div class="section-h"><h2>Spending by category</h2><button type="button" class="link" id="manage-cats">Categories</button></div><div id="cat-list"></div><p class="note">Tap a category to see its trend and set a monthly limit.</p></div>
     <div class="section"><div class="section-h"><h2>Category trends</h2></div><div id="cat-trends"></div></div>
-    <div class="section"><div class="section-h"><h2>Monthly plan</h2><button class="link" id="edit-plan">Edit plan</button></div><div id="plan-list"></div></div>
+    <div class="section"><div class="section-h"><h2>Monthly plan</h2><button type="button" class="link" id="edit-plan">Edit plan</button></div><div id="plan-list"></div></div>
     <div class="section"><div class="section-h"><h2>What you own and owe</h2></div><div id="balsheet"></div></div>
     <div class="section"><div class="section-h"><h2>Cards and PayLater</h2></div><div id="cards-sum"></div></div>
     <div class="section"><div class="section-h"><h2>Lent and borrowed</h2></div><div id="loans-sum"></div></div>
     <div class="section"><div class="section-h"><h2>Interest earned</h2></div><div id="int-sum"></div></div>
-    <div class="section"><div class="section-h"><h2>Where you’ll be</h2><button class="link" data-fplan>Edit forecast</button></div>
+    <div class="section"><div class="section-h"><h2>Where you’ll be</h2><button type="button" class="link" data-fplan>Edit forecast</button></div>
       <div class="tbl-wrap"><table id="proj"></table></div>
       <p class="note">Uses your financial plan: monthly amounts, interest rates, and the returns you expect from investments. Tap Edit forecast to change them.</p></div>
   </section>
@@ -108,21 +108,21 @@
 
 <nav class="nav" aria-label="Main">
   <div class="nav-in">
-    <button data-go="home" aria-current="page"><span data-icon="home" aria-hidden="true"></span>Home</button>
-    <button data-go="activity"><span data-icon="list" aria-hidden="true"></span>Activity</button>
-    <button class="fab" id="fab" aria-label="Add transaction"><span data-icon="plus" aria-hidden="true"></span></button>
-    <button data-go="plan"><span data-icon="target" aria-hidden="true"></span>Plan</button>
-    <button data-go="accounts"><span data-icon="wallet" aria-hidden="true"></span>Accounts</button>
+    <button type="button" data-go="home" aria-current="page"><span data-icon="home" aria-hidden="true"></span>Home</button>
+    <button type="button" data-go="activity"><span data-icon="list" aria-hidden="true"></span>Activity</button>
+    <button type="button" class="fab" id="fab" aria-label="Add transaction"><span data-icon="plus" aria-hidden="true"></span></button>
+    <button type="button" data-go="plan"><span data-icon="target" aria-hidden="true"></span>Plan</button>
+    <button type="button" data-go="accounts"><span data-icon="wallet" aria-hidden="true"></span>Accounts</button>
   </div>
 </nav>
 
-<button class="edge-handle" id="edge-handle" aria-label="Open menu (or drag right)" aria-controls="drawer"><span></span></button>
+<button type="button" class="edge-handle" id="edge-handle" aria-label="Open menu (or drag right)" aria-controls="drawer"><span></span></button>
 <div class="scrim" id="scrim" aria-hidden="true"></div>
 <aside class="drawer" id="drawer" aria-label="Menu" aria-hidden="true" inert>
   <div class="dr-hero">
     <canvas id="dr-shader" aria-hidden="true"></canvas>
     <div class="dr-hero-in">
-      <div class="dr-top"><button class="drawer-avatar" id="dr-avatar" aria-label="Change your picture">👛</button><span class="dr-greet" id="dr-greet">Hello</span></div>
+      <div class="dr-top"><button type="button" class="drawer-avatar" id="dr-avatar" aria-label="Change your picture">👛</button><span class="dr-greet" id="dr-greet">Hello</span></div>
       <div class="t" id="dr-name">Piolo</div>
       <div class="dr-stats">
         <div><span class="k">Net worth</span><span class="v" id="dr-net"></span></div>
@@ -132,26 +132,26 @@
     </div>
   </div>
   <nav aria-label="Pages">
-    <button class="d-item" data-go="home"><span data-icon="home"></span>Home</button>
-    <button class="d-item" data-go="accounts"><span data-icon="wallet"></span>Accounts</button>
-    <button class="d-item" data-go="activity"><span data-icon="list"></span>Activity</button>
-    <button class="d-item" data-go="plan"><span data-icon="target"></span>Plan</button>
+    <button type="button" class="d-item" data-go="home"><span data-icon="home"></span>Home</button>
+    <button type="button" class="d-item" data-go="accounts"><span data-icon="wallet"></span>Accounts</button>
+    <button type="button" class="d-item" data-go="activity"><span data-icon="list"></span>Activity</button>
+    <button type="button" class="d-item" data-go="plan"><span data-icon="target"></span>Plan</button>
   </nav>
   <nav aria-label="Plan and track">
-    <button class="d-item" data-dr="budgets"><span data-icon="piggy"></span>Budgets</button>
-    <button class="d-item" data-dr="subs"><span data-icon="tv"></span>Subscriptions</button>
-    <button class="d-item" data-dr="recs"><span data-icon="clock"></span>Scheduled</button>
+    <button type="button" class="d-item" data-dr="budgets"><span data-icon="piggy"></span>Budgets</button>
+    <button type="button" class="d-item" data-dr="subs"><span data-icon="tv"></span>Subscriptions</button>
+    <button type="button" class="d-item" data-dr="recs"><span data-icon="clock"></span>Scheduled</button>
   </nav>
   <nav aria-label="Manage">
-    <button class="d-item" data-balcheck><span data-icon="sync"></span>Check balances</button>
-    <button class="d-item" data-dr="cats"><span data-icon="tag"></span>Categories</button>
-    <button class="d-item" data-dr="tpls"><span data-icon="spark"></span>Templates</button>
-    <button class="d-item" data-dr="dash"><span data-icon="sliders"></span>Customize dashboard</button>
+    <button type="button" class="d-item" data-balcheck><span data-icon="sync"></span>Check balances</button>
+    <button type="button" class="d-item" data-dr="cats"><span data-icon="tag"></span>Categories</button>
+    <button type="button" class="d-item" data-dr="tpls"><span data-icon="spark"></span>Templates</button>
+    <button type="button" class="d-item" data-dr="dash"><span data-icon="sliders"></span>Customize dashboard</button>
   </nav>
   <nav aria-label="Quick settings">
-    <button class="d-item" role="switch" id="dr-hide" aria-checked="false"><span data-icon="eye"></span>Hide amounts<span class="sw"><span class="switch"></span></span></button>
-    <button class="d-item" id="dr-theme"><span data-icon="moon"></span><span id="dr-theme-label">Theme: System</span></button>
-    <button class="d-item" data-dr="settings"><span data-icon="gear"></span>Settings</button>
+    <button type="button" class="d-item" role="switch" id="dr-hide" aria-checked="false"><span data-icon="eye"></span>Hide amounts<span class="sw"><span class="switch"></span></span></button>
+    <button type="button" class="d-item" id="dr-theme"><span data-icon="moon"></span><span id="dr-theme-label">Theme: System</span></button>
+    <button type="button" class="d-item" data-dr="settings"><span data-icon="gear"></span>Settings</button>
   </nav>
   <div class="drawer-foot" id="dr-foot"><div>Swipe from the left edge anytime to open this menu.</div><div class="dr-credit">Pitaka · Developed by <b>CloudyBoi</b></div></div>
 </aside>
@@ -187,7 +187,7 @@
     <p class="hint" id="tr-hint"></p>
     <div class="err" id="tr-err" role="alert"></div>
     <p class="hint">Adding an old buy? Enter the date and price from that day. Pitaka uses them to work out your average cost.</p>
-    <div class="sheet-foot"><button type="submit" class="btn" id="tr-another">Add another</button><button type="submit" class="btn primary" id="tr-save">Save buy</button></div>
+    <div class="sheet-foot"><button type="button" class="btn" id="tr-another">Add another</button><button type="submit" class="btn primary" id="tr-save">Save buy</button></div>
   </form>
 </dialog>
 
@@ -404,7 +404,7 @@
 <dialog id="d-locksetup" aria-labelledby="ls-title">
   <form class="sheet" method="dialog" id="ls-form" novalidate>
     <div class="grabber" aria-hidden="true"></div>
-    <div class="sheet-h"><h3 id="ls-title">Choose a 4-digit PIN</h3><button type="button" class="x" data-close aria-label="Close"><span data-icon="x"></span></button></div>
+    <div class="sheet-h"><h3 id="ls-title">Choose a PIN</h3><button type="button" class="x" data-close aria-label="Close"><span data-icon="x"></span></button></div>
     <div id="ls-pin-wrap"><label for="ls-pin" style="margin-top:0">PIN (4 to 6 numbers)</label><input id="ls-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]*" data-noformat style="font-size:1.6rem;letter-spacing:.5em;text-align:center"></div>
     <div id="ls-bio-row" hidden><p class="hint" style="margin-top:0">Also unlock with your fingerprint or face? Your PIN still works as a backup.</p><div class="btns"><button type="button" class="btn primary" id="ls-bio-yes">Use fingerprint or face</button><button type="button" class="btn" id="ls-bio-no">PIN only</button></div></div>
     <p class="hint">This keeps people who pick up your phone out of Pitaka. If you forget the PIN, you can remove it with your Google Sheet token, or erase this phone’s copy and restore from your Sheet or a backup.</p>
@@ -490,29 +490,29 @@
       <div class="set-row" style="display:block"><div class="t" id="st-accent-label" style="margin-bottom:8px">Accent color</div><div class="swatches" id="st-accent" role="group" aria-labelledby="st-accent-label"></div></div>
       <div class="set-row"><div><div class="t">Big number on Home</div><div class="s">What the large figure at the top shows</div></div><select id="st-hero" aria-label="Big number on Home"><option value="interest">Earning today</option><option value="networth">Net worth</option><option value="spent">Spent this month</option><option value="left">Left to spend</option><option value="cash">Cash on hand</option></select></div>
       <div class="set-row"><div><div class="t">Visual effects</div><div class="s">Calm removes the background pattern, glows and moving menu art</div></div><select id="st-fx" aria-label="Visual effects"><option value="full">Full</option><option value="calm">Calm</option></select></div>
-      <div class="set-row"><div><div class="t">Moving background</div><div class="s">A slow, soft gradient behind the app. Pauses when the app is in the background.</div></div><button class="set-switch" role="switch" id="st-bgmotion" aria-checked="true" aria-label="Moving background"><span class="switch"></span></button></div>
+      <div class="set-row"><div><div class="t">Moving background</div><div class="s">A slow, soft gradient behind the app. Pauses when the app is in the background.</div></div><button type="button" class="set-switch" role="switch" id="st-bgmotion" aria-checked="true" aria-label="Moving background"><span class="switch"></span></button></div>
       <div class="set-row"><div><div class="t">Text size</div></div><div class="seg compact" role="group" aria-label="Text size" id="st-size"><button type="button" data-v="default">Default</button><button type="button" data-v="large">Large</button></div></div>
     </div></section>
 
     <section class="set-group" aria-labelledby="sg-priv"><h4 id="sg-priv">Privacy</h4><div class="set-card">
-      <div class="set-row"><div><div class="t">Hide amounts</div><div class="s">Shows ₱ •••• instead of numbers. Handy in public.</div></div><button class="set-switch" role="switch" id="st-hide" aria-checked="false" aria-label="Hide amounts"><span class="switch"></span></button></div>
+      <div class="set-row"><div><div class="t">Hide amounts</div><div class="s">Shows ₱ •••• instead of numbers. Handy in public.</div></div><button type="button" class="set-switch" role="switch" id="st-hide" aria-checked="false" aria-label="Hide amounts"><span class="switch"></span></button></div>
       <div class="set-row"><div><div class="t">App lock</div><div class="s" id="st-lock-state">Off</div></div><div><button type="button" class="btn sm" id="st-lock-on">Set a PIN</button><button type="button" class="btn sm danger" id="st-lock-off" hidden>Turn off</button></div></div>
       <div class="set-row" id="st-lock-after-row" hidden><div><div class="t">Lock again after</div><div class="s">Time away from the app</div></div><select id="st-lock-after" aria-label="Lock again after"><option value="0">Right away</option><option value="60">1 minute</option><option value="300">5 minutes</option><option value="900">15 minutes</option></select></div>
     </div></section>
 
     <section class="set-group" aria-labelledby="sg-beh"><h4 id="sg-beh">How Pitaka works for you</h4><div class="set-card">
       <div class="set-row"><div><div class="t">Pay from</div><div class="s">Account picked first for new expenses</div></div><select id="st-acct" aria-label="Default account"></select></div>
-      <div class="set-row"><div><div class="t">Open on</div><div class="s">The page you see first</div></div><select id="st-start" aria-label="Start page"><option value="home">Home</option><option value="accounts">Accounts</option><option value="activity">Activity</option><option value="summary">Summary</option></select></div>
-      <div class="set-row"><div><div class="t">Funny lines</div><div class="s">The short line under your greeting</div></div><button class="set-switch" role="switch" id="st-quips" aria-checked="true" aria-label="Funny lines"><span class="switch"></span></button></div>
-      <div class="set-row"><div><div class="t">Menu handle</div><div class="s">The small tab on the left edge</div></div><button class="set-switch" role="switch" id="st-handle" aria-checked="true" aria-label="Menu handle"><span class="switch"></span></button></div>
+      <div class="set-row"><div><div class="t">Open on</div><div class="s">The page you see first</div></div><select id="st-start" aria-label="Start page"><option value="home">Home</option><option value="accounts">Accounts</option><option value="activity">Activity</option><option value="plan">Plan</option><option value="summary">Summary</option></select></div>
+      <div class="set-row"><div><div class="t">Funny lines</div><div class="s">The short line under your greeting</div></div><button type="button" class="set-switch" role="switch" id="st-quips" aria-checked="true" aria-label="Funny lines"><span class="switch"></span></button></div>
+      <div class="set-row"><div><div class="t">Menu handle</div><div class="s">The small tab on the left edge</div></div><button type="button" class="set-switch" role="switch" id="st-handle" aria-checked="true" aria-label="Menu handle"><span class="switch"></span></button></div>
     </div></section>
 
     <section class="set-group" aria-labelledby="sg-sync"><h4 id="sg-sync">Google Sheet sync</h4><div class="set-card">
       <p class="hint" id="sy-status" style="margin-top:var(--s-3)">Not connected. Your data is saved on this phone only.</p>
       <label for="sy-url">Web app URL</label><input id="sy-url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
-      <label for="sy-token">Token</label><input id="sy-token" autocomplete="off" placeholder="From the setup() log">
+      <label for="sy-token">Token</label><div class="pw-input-wrap"><input id="sy-token" type="password" autocomplete="off" placeholder="From the setup() log"><button type="button" class="btn sm pw-toggle" id="sy-token-toggle" aria-label="Show token" aria-pressed="false">Show</button></div>
       <div class="btns" style="margin-top:var(--s-3)"><button type="button" class="btn primary" id="sy-connect">Connect</button><button type="button" class="btn" id="sy-now">Sync now</button><button type="button" class="btn danger" id="sy-off">Disconnect</button></div>
-      <div class="set-row" style="margin-top:var(--s-2)"><div><div class="t">Update prices daily</div><div class="s">Fetch VOO, crypto and the dollar rate once a day when you open the app</div></div><button class="set-switch" role="switch" id="sy-autoprice" aria-checked="true" aria-label="Update prices daily"><span class="switch"></span></button></div>
+      <div class="set-row" style="margin-top:var(--s-2)"><div><div class="t">Update prices daily</div><div class="s">Fetch VOO, crypto and the dollar rate once a day when you open the app</div></div><button type="button" class="set-switch" role="switch" id="sy-autoprice" aria-checked="true" aria-label="Update prices daily"><span class="switch"></span></button></div>
     </div></section>
     <section class="set-group" aria-labelledby="sg-data"><h4 id="sg-data">Your data</h4><div class="set-card">
       <div class="set-row"><div><div class="t">Back up</div><div class="s">Save everything as a file</div></div><button type="button" class="btn" id="st-export">Save backup</button></div>
@@ -524,8 +524,8 @@
   </div>
 </dialog>
 
-<div class="update-bar" id="update-bar" role="status" aria-live="polite" hidden><span>A new version of Pitaka is ready.</span><button class="btn" id="update-later">Later</button><button class="btn primary" id="update-go">Refresh</button></div>
-<div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toast-msg"></span><button id="toast-undo" hidden>Undo</button></div>
+<div class="update-bar" id="update-bar" role="status" aria-live="polite" hidden><span>A new version of Pitaka is ready.</span><button type="button" class="btn" id="update-later">Later</button><button type="button" class="btn primary" id="update-go">Refresh</button></div>
+<div class="toast" id="toast" popover="manual" role="status" aria-live="polite" hidden><span id="toast-msg"></span><button type="button" id="toast-undo" hidden>Undo</button></div>
 
 <!-- Transaction sheet -->
 <dialog id="d-txn" aria-labelledby="t-title">
@@ -558,7 +558,7 @@
     <div class="datechips" role="group" aria-labelledby="t-date-label">
       <button type="button" class="chip" data-day="0" aria-pressed="true">Today</button>
       <button type="button" class="chip" data-day="1" aria-pressed="false">Yesterday</button>
-      <input type="date" id="t-date" aria-label="Pick a date" style="flex:1.3;min-height:38px;padding:6px 10px;border-radius:999px">
+      <input type="date" id="t-date" aria-label="Pick a date" style="flex:1.3;min-width:140px;min-height:44px;padding:6px 10px;border-radius:999px">
     </div>
     <label for="t-note">Note</label><input id="t-note" placeholder="Optional, like “Jollibee with friends”" autocomplete="off">
     <div class="note-chips" id="t-notes" role="group" aria-label="Recent notes" hidden></div>
@@ -699,7 +699,7 @@
       <div class="designs" id="a-designs" role="radiogroup" aria-label="Card design" hidden></div>
       <div class="art-row" id="a-art-row" hidden><button type="button" class="btn sm" id="a-art-btn">Choose a photo of your card</button><button type="button" class="btn sm" id="a-art-del" hidden>Remove photo</button>
         <input type="file" id="a-art-file" accept="image/*" hidden><p class="hint">Use a photo of the front of your card. It stays on this phone and isn’t synced. Cover the number if you like; only the picture is kept.</p></div>
-      <div class="look-sub" id="a-color-label">Colour</div>
+      <div class="look-sub" id="a-color-label">Color</div>
       <div class="swatches" id="a-colors" role="radiogroup" aria-labelledby="a-color-label"></div>
       <div class="two" style="margin-top:var(--s-2)">
         <div><label for="a-last4">Last 4 digits (optional)</label><input id="a-last4" inputmode="numeric" maxlength="4" placeholder="1234" autocomplete="off"></div>

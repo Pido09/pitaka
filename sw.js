@@ -1,12 +1,23 @@
 // Pitaka service worker: makes the app open instantly and work offline.
 // When you upload a new index.html, change VERSION (pitaka-v12, pitaka-v12, ...)
 // and the app will show "Update available" with a Refresh button.
-const VERSION = "pitaka-v39";
+const VERSION = "pitaka-v41";
 const SHELL = ["./", "./index.html", "./app.css", "./app.js", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
+const MEDIA = [
+  "./icons/cards/cimb.webp", "./icons/cards/gcash.webp", "./icons/cards/gotyme.webp", "./icons/cards/komo.webp",
+  "./icons/cards/maribank.webp", "./icons/cards/maya-black.webp", "./icons/cards/maya.webp", "./icons/cards/palawanpay.webp",
+  "./icons/cards/pnb.webp", "./icons/cards/tonik.webp", "./icons/cards/unionbank-cashback.webp", "./icons/cards/unionbank-lazada.webp",
+  "./icons/cards/unionbank-mercury.webp", "./icons/cards/unionbank-miles.webp", "./icons/cards/unionbank-shell.webp", "./icons/cards/unionbank-snr.webp",
+  "./icons/cards/unionbank-u.webp", "./icons/cards/unionbank.webp", "./icons/cards/uno.webp",
+  "./icons/logos/coinsph.webp", "./icons/logos/gotrade.png", "./icons/logos/maya.png", "./icons/logos/pagibig.png", "./icons/logos/unionbank.png"
+];
 
 self.addEventListener("install", e => {
   // cache: "reload" skips the browser cache so the new files are really fetched
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, {cache: "reload"})))));
+  e.waitUntil(caches.open(VERSION).then(async c => {
+    await c.addAll(SHELL.map(u => new Request(u, {cache: "reload"})));
+    await Promise.allSettled(MEDIA.map(u => c.add(new Request(u, {cache: "reload"}))));
+  }));
 });
 self.addEventListener("message", e => { if (e.data === "SKIP_WAITING") self.skipWaiting(); });
 self.addEventListener("activate", e => {
