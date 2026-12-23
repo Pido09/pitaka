@@ -47,7 +47,7 @@ function openModal(opts) {
     const onCancel = () => finish(opts.mode === "prompt" ? null : false);
     const onDialogCancel = e => { e.preventDefault(); onCancel(); };
     const onBackdrop = e => { if (e.target === d) onCancel(); };
-    const onClose = () => { if (!settled) onCancel(); };
+    const onClose = () => { if (!settled && !d.open) onCancel(); };
     const onToggle = () => {
       const show = inputEl.type === "password";
       inputEl.type = show ? "text" : "password";
@@ -90,7 +90,7 @@ function openModal(opts) {
     d.addEventListener("close", onClose);
     toggleEl.addEventListener("click", onToggle);
 
-    if (!d.open) d.showModal();
+    if (!d.open || d.classList.contains("closing")) d.showModal();
     setTimeout(() => {
       if (isPrompt) {
         inputEl.focus({ preventScroll: true });
