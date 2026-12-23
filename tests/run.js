@@ -442,7 +442,6 @@ const tests = {
     await page.click("#menu-btn"); await page.waitForTimeout(250);
     await page.click('#drawer [data-dr="settings"]'); await page.waitForTimeout(300);
     await page.click("#st-import-csv-btn"); await page.waitForTimeout(250);
-    await page.selectOption("#ci-acct", "gc");
     await page.setInputFiles("#ci-file", { name: "gcash.csv", mimeType: "text/csv", buffer: csvBuf });
     await page.waitForTimeout(300);
     await page.selectOption("#ci-acct", "gc"); await page.waitForTimeout(200);
