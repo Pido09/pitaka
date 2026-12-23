@@ -1,8 +1,12 @@
 // Pitaka service worker: makes the app open instantly and work offline.
 // When you upload a new index.html, change VERSION (pitaka-v12, pitaka-v12, ...)
 // and the app will show "Update available" with a Refresh button.
-const VERSION = "pitaka-v41";
-const SHELL = ["./", "./index.html", "./app.css", "./app.js", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
+const VERSION = "pitaka-v42";
+const SHELL = [
+  "./", "./index.html", "./app.css", "./app.js",
+  "./js/utils.js", "./js/modals.js", "./js/csv.js",
+  "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"
+];
 const MEDIA = [
   "./icons/cards/cimb.webp", "./icons/cards/gcash.webp", "./icons/cards/gotyme.webp", "./icons/cards/komo.webp",
   "./icons/cards/maribank.webp", "./icons/cards/maya-black.webp", "./icons/cards/maya.webp", "./icons/cards/palawanpay.webp",
@@ -21,7 +25,7 @@ self.addEventListener("install", e => {
 });
 self.addEventListener("message", e => { if (e.data === "SKIP_WAITING") self.skipWaiting(); });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("pitaka-v") && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", e => {
   const req = e.request;

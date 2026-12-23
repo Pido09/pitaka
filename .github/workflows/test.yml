@@ -1,0 +1,51 @@
+name: Pitaka CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Syntax and static checks
+        run: |
+          set -euo pipefail
+          node --check app.js
+          node --check sw.js
+          node --check tests/run.js
+          for f in js/*.js; do
+            node --check "$f"
+          done
+          node -e '
+            const fs = require("fs");
+            JSON.parse(fs.readFileSync("manifest.webmanifest", "utf8"));
+            const css = fs.readFileSync("app.css", "utf8");
+            if ((css.match(/\{/g) || []).length !== (css.match(/\}/g) || []).length) {
+              throw new Error("Unbalanced CSS braces in app.css");
+            }
+          '
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Install Playwright
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Run end-to-end Playwright tests
+        run: npm test

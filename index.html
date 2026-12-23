@@ -516,6 +516,7 @@
     </div></section>
     <section class="set-group" aria-labelledby="sg-data"><h4 id="sg-data">Your data</h4><div class="set-card">
       <div class="set-row"><div><div class="t">Back up</div><div class="s">Save everything as a file</div></div><button type="button" class="btn" id="st-export">Save backup</button></div>
+      <div class="set-row"><div><div class="t">Export CSV</div><div class="s">Spreadsheet-ready list of transactions</div></div><button type="button" class="btn" id="st-export-csv">Export CSV</button></div>
       <div class="set-row"><div><div class="t">Restore</div><div class="s">Load a backup file</div></div><label class="btn" style="margin:0;color:var(--text);font-size:.9rem;display:inline-flex;align-items:center;cursor:pointer">Choose file<input type="file" id="st-import" accept="application/json,.json" class="sr"></label></div>
       <div class="set-row"><div><div class="t">Start over</div><div class="s">Erase all accounts and transactions</div></div><button type="button" class="btn danger" id="st-reset">Erase</button></div>
     </div></section>
@@ -775,6 +776,23 @@
   </form>
 </dialog>
 
-<script src="app.js"></script>
+<!-- Custom confirm/prompt modal (outside .wrap so it works above #lock too) -->
+<dialog id="d-modal" aria-labelledby="md-title">
+  <form class="sheet" method="dialog" id="md-form" novalidate>
+    <div class="sheet-h"><h3 id="md-title">Confirm</h3><button type="button" class="x" id="md-x" aria-label="Close"><span data-icon="x"></span></button></div>
+    <p id="md-msg" class="hint" style="margin-top:0;font-size:.95rem;color:var(--text-2);line-height:1.45"></p>
+    <div id="md-field" hidden>
+      <label for="md-input" id="md-label">Value</label>
+      <div class="pw-input-wrap">
+        <input id="md-input" autocomplete="off">
+        <button type="button" class="btn sm pw-toggle" id="md-toggle" aria-label="Show input" aria-pressed="false" hidden>Show</button>
+      </div>
+    </div>
+    <div class="err" id="md-err" role="alert"></div>
+    <div class="sheet-foot"><button type="button" class="btn" id="md-cancel">Cancel</button><button type="submit" class="btn primary" id="md-ok">Confirm</button></div>
+  </form>
+</dialog>
+
+<script type="module" src="app.js"></script>
 </body>
 </html>

@@ -1,4 +1,12 @@
-// Pitaka app (moved out of index.html)
+// Pitaka app (zero-build ES module)
+import {
+  formatMoney, uid, pad, ymd, parseYmd, validDate, todayStr, fmtDate,
+  num, optNum, esc, addMonths, daysUntil, whenText, ord, dayHeading,
+  m2, evalExpr, isExpr, groupDigits
+} from "./js/utils.js";
+import { uiConfirm, uiPrompt } from "./js/modals.js";
+import { transactionsToCsv } from "./js/csv.js";
+
 (() => {
 "use strict";
 const $ = s => document.querySelector(s);
@@ -74,23 +82,8 @@ const icon = (n, size) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentC
 const hydrateIcons = root => (root||document).querySelectorAll("[data-icon]").forEach(el => { if (!el.firstChild) el.innerHTML = icon(el.dataset.icon); });
 
 /* ---------- formatting ---------- */
-const peso = (n, d=2) => (typeof state!=="undefined" && state?.prefs?.hide) ? "₱ ••••" : (n<0?"−":"") + "₱" + Math.abs(Number(n)||0).toLocaleString("en-PH",{minimumFractionDigits:d,maximumFractionDigits:d});
+const peso = (n, d=2) => formatMoney(n, d, !!(typeof state!=="undefined" && state?.prefs?.hide), "₱");
 const pesoShort = n => peso(n, Math.abs(n) >= 1000 ? 0 : 2);
-const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4);
-const pad = n => String(n).padStart(2,"0");
-const ymd = d => d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
-const parseYmd = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d); };
-const validDate = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s||"")) && s >= "2000-01-01";
-const todayStr = () => ymd(new Date());
-const fmtDate = (d, long) => (typeof d==="string"?parseYmd(d):d).toLocaleDateString("en-PH", long?{month:"long",day:"numeric",year:"numeric"}:{month:"short",day:"numeric"});
-const num = v => { const n = parseFloat(String(v).replace(/[₱,\s]/g,"")); return isFinite(n) ? n : NaN; };
-const optNum = v => String(v).trim()==="" ? null : num(v);
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const addMonths = (s, m) => { const d = parseYmd(s); const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth()+m); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth()+1, 0).getDate())); return ymd(d); };
-const daysUntil = s => Math.round((parseYmd(s) - parseYmd(todayStr()))/864e5);
-const whenText = n => n===0?"today":n===1?"tomorrow":n===-1?"yesterday":n<0?`${-n} days ago`:`in ${n} days`;
-const ord = n => n + (n%100>=11&&n%100<=13 ? "th" : ({1:"st",2:"nd",3:"rd"}[n%10]||"th"));
-const dayHeading = s => { const n = daysUntil(s); return n===0?"Today":n===-1?"Yesterday":parseYmd(s).toLocaleDateString("en-PH",{weekday:"long",month:"short",day:"numeric"}); };
 const COLORS = ["#0B5D45","#9E6304","#2F6FD1","#B3412B","#7A4FD1","#0F6D7D","#8A6D3B","#C2417B","#4F7A28","#B04816"];
 
 /* ---------- domain ---------- */
@@ -400,7 +393,7 @@ async function pull(){
     // First-connect protection: never silently overwrite an existing Google Sheet with local defaults
     if (!sync.base && j.state) {
       const localHasData = (state.txns?.length || 0) > 0 || (state.trades?.length || 0) > 0 || (state.goals?.length || 0) > 0 || (state.recurring?.length || 0) > 0;
-      const loadRemote = !localHasData || confirm("Your Google Sheet already has Pitaka data. Tap OK to load your Sheet’s data onto this device, or Cancel to keep this device’s data and replace the Sheet.");
+      const loadRemote = !localHasData || await uiConfirm({title:"Existing Sheet data found", message:"Your Google Sheet already has Pitaka data. Load your Sheet’s data onto this device, or keep this device’s data and replace the Sheet?", okText:"Load Sheet data", cancelText:"Keep this device"});
       if (loadRemote) {
         state = migrate(j.state); saveLocal(); applyPrefs(); render();
         sync.base = j.updated; sync.dirty = false; sync.last = Date.now(); saveSync(); setSync("Synced", "ok");
@@ -921,21 +914,33 @@ function renderAccounts(){
 }
 
 /* ---------- activity ---------- */
-let fType = "";
+let fType = "", actLimit = 100, lastActKey = "", lastActFiltered = [], lastActStats = {count:0, sp:0, inc:0};
 function renderActivity(){
   const fa = $("#f-acct"), cur = fa.value;
   fa.innerHTML = `<option value="">All accounts</option>` + state.accounts.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join("");
   fa.value = state.accounts.some(a=>a.id===cur) ? cur : "";
   const q = $("#f-q").value.trim().toLowerCase();
+  const key = [fType, fa.value, q, typeof AF!=="undefined"?AF.range:"", typeof AF!=="undefined"?AF.from:"", typeof AF!=="undefined"?AF.to:"", typeof AF!=="undefined"?AF.cat:"", typeof AF!=="undefined"?AF.min:"", typeof AF!=="undefined"?AF.max:""].join("|");
+  if (key !== lastActKey){ actLimit = 100; lastActKey = key; }
   const list = state.txns.filter(t => (!fa.value || t.from===fa.value || t.to===fa.value) && (!fType || t.type===fType)
       && (!q || [t.note,t.category,txInfo(t).title,txInfo(t).sub,String(t.amount),t.date,validDate(t.date)?fmtDate(t.date):""].join(" ").toLowerCase().includes(q)))
     .sort((a,b)=> b.date.localeCompare(a.date) || b.ts-a.ts);
+  lastActFiltered = list;
+  lastActStats = {
+    count: list.length,
+    sp: list.filter(t=>t.type==="expense").reduce((s,t)=>s+Number(t.amount),0),
+    inc: list.filter(t=>t.type==="income").reduce((s,t)=>s+Number(t.amount),0)
+  };
   if (!list.length){ $("#act-list").innerHTML = `<div class="empty">${(_actTotalCount ?? state.txns.length)?"No transactions match. Try another filter.":"Nothing recorded yet."}</div>`; return; }
-  const days = []; list.forEach(t => { const last = days[days.length-1]; if (last && last.d===t.date) last.items.push(t); else days.push({d:t.date, items:[t]}); });
+  const page = list.slice(0, actLimit);
+  const days = []; page.forEach(t => { const last = days[days.length-1]; if (last && last.d===t.date) last.items.push(t); else days.push({d:t.date, items:[t]}); });
+  const more = list.length > actLimit ? `<div class="act-more-wrap"><button type="button" class="btn" id="act-more">Show more (${list.length - actLimit} remaining)</button></div>` : "";
   $("#act-list").innerHTML = days.map(g => {
     const out = g.items.filter(t=>t.type==="expense").reduce((s,t)=>s+Number(t.amount),0);
     return `<div class="day-label"><span>${esc(dayHeading(g.d))}</span><span>${out?"Spent "+esc(peso(out)):""}</span></div><div class="list">${g.items.map(t=>txRow(t,false)).join("")}</div>`;
-  }).join("") + `<p class="note" style="text-align:center">Tap a record to edit it. Swipe left to delete.</p>`;
+  }).join("") + more + `<p class="note" style="text-align:center">Tap a record to edit it. Swipe left to delete.</p>`;
+  const moreBtn = $("#act-more");
+  if (moreBtn) moreBtn.onclick = () => { actLimit += 100; renderActivity(); };
 }
 $("#f-type").onclick = e => { const b = e.target.closest("[data-ft]"); if (!b) return; fType = b.dataset.ft; $$("#f-type .chip").forEach(c=>c.setAttribute("aria-pressed", String(c===b))); renderActivity(); };
 let fQTimer = null;
@@ -1341,11 +1346,13 @@ $("#acct-form").onsubmit = e => {
     save(); render(); $("#d-acct").close(); toast(`${acct.name} added`, () => restore(before, "Account removed"));
   }
 };
-$("#a-del").onclick = () => {
+$("#a-del").onclick = async () => {
   if (!editing) return;
-  const n = state.txns.filter(t=>t.from===editing.id||t.to===editing.id).length;
-  if (!confirm(`Delete ${editing.name}${n?` and its ${n} transaction${n>1?"s":""}`:""}?`)) return;
-  deleteAccount(editing.id);
+  const id = editing.id, nm = editing.name;
+  const n = state.txns.filter(t=>t.from===id||t.to===id).length;
+  const ok = await uiConfirm({title:"Delete account?", message:`Delete ${nm}${n?` and its ${n} transaction${n>1?"s":""}`:""}? You can undo right after.`, okText:"Delete", danger:true});
+  if (!ok) return;
+  deleteAccount(id);
 };
 
 /* ---------- update balance ---------- */
@@ -1777,6 +1784,23 @@ function sanitizeImport(raw){
   });
   return migrate(out);
 }
+async function downloadTextFile(filename, data, mime, label){
+  try {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([data], {type:mime}));
+    a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast(label);
+  } catch {
+    try { await navigator.clipboard.writeText(data); toast("Copied to clipboard."); }
+    catch { toast("Couldn’t save the file on this device."); }
+  }
+}
+$("#st-export-csv")?.addEventListener("click", () => {
+  const csv = transactionsToCsv(state.txns, state.accounts);
+  downloadTextFile(`pitaka-transactions-${todayStr()}.csv`, csv, "text/csv;charset=utf-8", `Exported ${state.txns.length} transactions to CSV`);
+});
 $("#st-import").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   try {
@@ -1786,8 +1810,9 @@ $("#st-import").onchange = async e => {
     toast(`Restored ${next.accounts.length} accounts and ${next.txns.length} transactions`, () => { restore(before, "Restore undone"); applyPrefs(); });
   } catch { toast("That file isn’t a Pitaka backup. Choose a file saved with “Save backup”."); }
 };
-$("#st-reset").onclick = () => {
-  if (!confirm("Erase all accounts, transactions, categories and templates? You can undo right after.")) return;
+$("#st-reset").onclick = async () => {
+  const ok = await uiConfirm({title:"Start over?", message:"Erase all accounts, transactions, categories and templates on this device? You can undo right after.", okText:"Erase everything", danger:true});
+  if (!ok) return;
   const before = snapshot(), prevArt = artAll(), prevDraft = (() => { try { return localStorage.getItem("pitaka-draft"); } catch { return null; } })();
   const keep = {name: state.name, prefs: state.prefs};
   try { localStorage.removeItem(ART_KEY); localStorage.removeItem("pitaka-draft"); } catch {}
@@ -3112,20 +3137,7 @@ render = function(){ ensureP13(); _render13(); };
    ===================================================================== */
 P.calc = '<rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M8 6.5h8M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h.01M15.5 14.5v3.5"/>';
 
-/* ---------- safe arithmetic (no eval) ---------- */
-function evalExpr(str){
-  const src = String(str).replace(/[₱,\s]/g,"").replace(/×/g,"*").replace(/÷/g,"/").replace(/−/g,"-");
-  if (!src) return NaN;
-  if (!/^[\d.+\-*/()]+$/.test(src)) return NaN;
-  const toks = src.match(/\d*\.?\d+|[+\-*/()]/g); if (!toks || toks.join("") !== src) return NaN;
-  let i = 0;
-  const peek = () => toks[i], next = () => toks[i++];
-  function factor(){ const t = next(); if (t==="-") return -factor(); if (t==="+") return factor(); if (t==="("){ const v = expr(); if (next()!==")") throw 0; return v; } const n = parseFloat(t); if (!isFinite(n)) throw 0; return n; }
-  function term(){ let v = factor(); while (peek()==="*"||peek()==="/"){ const op = next(), r = factor(); v = op==="*" ? v*r : v/r; } return v; }
-  function expr(){ let v = term(); while (peek()==="+"||peek()==="-"){ const op = next(), r = term(); v = op==="+" ? v+r : v-r; } return v; }
-  try { const v = expr(); return i===toks.length && isFinite(v) ? Math.round(v*100)/100 : NaN; } catch { return NaN; }
-}
-const isExpr = v => /[+\-*/×÷−()]/.test(String(v).replace(/^-/, ""));
+/* ---------- safe arithmetic imported from ./js/utils.js ---------- */
 
 /* ---------- calculator pad ---------- */
 const PAD = [["C","fn"],["(","fn"],[")","fn"],["÷","op"],["7"],["8"],["9"],["×","op"],["4"],["5"],["6"],["−","op"],["1"],["2"],["3"],["+","op"],["0"],["."],["⌫","fn"],["=","eq"]];
@@ -3383,7 +3395,6 @@ document.body.insertAdjacentHTML("afterbegin", '<div class="bg-art" aria-hidden=
    Patch 17A: accuracy. One source of truth for recurring money,
    one record per scheduled occurrence, centavo-exact ledger.
    ===================================================================== */
-const m2 = x => Math.round((Number(x)||0)*100)/100;
 
 /* ---------- every amount is stored as exact centavos ---------- */
 function normalizeMoney(){
@@ -3697,18 +3708,10 @@ $("#st-fx").onchange = () => setPref("fx", $("#st-fx").value);
 
 /* ---------- test hook (only with ?test in the address) ---------- */
 if (/[?&]test\b/.test(location.search)) window.__pitaka = {
-  get state(){ return state; }, set state(v){ state = v; }, compute:() => compute(), evalExpr, occDates, processRecurring, recPaid, recSkip, planProgress, normalizeMoney, ensureP17, save, render, go, migrate, defaults, todayStr, parseReceipt, upcomingForReminders, smartGuess, lockCfg: () => lockCfg(), cycleInfo, dueNow, firstSpendable, inflNow, inflSummary, sanitizeImport
+  get state(){ return state; }, set state(v){ state = v; }, compute:() => compute(), evalExpr, occDates, processRecurring, recPaid, recSkip, planProgress, normalizeMoney, ensureP17, save, render, go, migrate, defaults, todayStr, parseReceipt, upcomingForReminders, smartGuess, lockCfg: () => lockCfg(), cycleInfo, dueNow, firstSpendable, inflNow, inflSummary, sanitizeImport, uiConfirm, uiPrompt, transactionsToCsv
 };
 
 /* ---------- amounts get thousands separators as you type ---------- */
-function groupDigits(raw){
-  const str = String(raw), neg = /^\s*[-−]/.test(str);
-  const s = str.replace(/[^\d.]/g, ""), i = s.indexOf(".");
-  let int = i < 0 ? s : s.slice(0, i); const dec = i < 0 ? null : s.slice(i+1).replace(/\./g, "");
-  int = int.replace(/^0+(?=\d)/, "");
-  const g = int.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return (neg ? "-" : "") + (g || (dec !== null ? "0" : "")) + (dec !== null ? "." + dec : "");
-}
 function formatMoneyInput(inp){
   const v = inp.value; if (!v) return;
   const focused = document.activeElement === inp;
@@ -3753,7 +3756,11 @@ $("#sy-connect").onclick = async () => {
   } catch(e){ $("#sy-status").textContent = String(e.message)==="bad_token" ? "That token doesn’t match. Run setup() again and copy the token from the log." : "Couldn’t reach the web app. Check the URL and that it’s deployed with access set to Anyone."; }
 };
 $("#sy-now").onclick = () => { sync.lastPrice = null; saveSync(); pull().then(autoPrices); };
-$("#sy-off").onclick = () => { if (!confirm("Stop syncing? Your data stays on this phone and in your Sheet.")) return; sync = {}; saveSync(); setSync("On this phone", "ok"); syncSettingsUI(); };
+$("#sy-off").onclick = async () => {
+  const ok = await uiConfirm({title:"Disconnect sync?", message:"Stop syncing with Google Sheets? Your data stays on this phone and in your Sheet.", okText:"Disconnect", danger:true});
+  if (!ok) return;
+  sync = {}; saveSync(); setSync("On this phone", "ok"); syncSettingsUI();
+};
 $("#sy-autoprice").onclick = () => { sync.autoPrice = sync.autoPrice===false; saveSync(); syncSettingsUI(); };
 document.addEventListener("click", e => { if (e.target.closest('[data-dr="settings"], #dr-avatar')) setTimeout(syncSettingsUI, 0); });
 $("#pr-fetch").onclick = async () => {
@@ -4237,15 +4244,17 @@ document.addEventListener("keydown", e => {
   else if (e.key === "Backspace") { e.preventDefault(); $(`#lk-pad [data-lk="del"]`).click(); }
 }, true);
 $("#lk-bio").onclick = bioUnlock;
-$("#lk-forgot").onclick = () => {
+$("#lk-forgot").onclick = async () => {
   const hasSync = typeof sync !== "undefined" && sync && sync.token;
   if (hasSync) {
-    const t = prompt("Forgot your PIN? Enter your Google Sheet token (from Apps Script) to remove the lock.");
-    if (t && t.trim() === sync.token) { setLockCfg(null); unlock(); toast("Lock removed. Set a new PIN in Settings."); }
-    else if (t) $("#lk-msg").textContent = "That token doesn’t match.";
+    const t = await uiPrompt({title:"Forgot PIN?", message:"Enter your Google Sheet token from Apps Script to remove the lock.", label:"Sync token", placeholder:"Your token", okText:"Unlock", password:true});
+    if (t === null) return;
+    if (t.trim() === sync.token) { setLockCfg(null); unlock(); toast("Lock removed. Set a new PIN in Settings."); }
+    else if (t.trim()) $("#lk-msg").textContent = "That token doesn’t match.";
     return;
   }
-  if (confirm("Without your PIN, the only way in is to erase Pitaka’s data on this phone. Your Google Sheet copy and any backup files are not affected. Erase and start over?")) {
+  const ok = await uiConfirm({title:"Erase local data?", message:"Without your PIN, the only way in is to erase Pitaka’s data on this phone. Your Google Sheet copy and any backup files are not affected.", okText:"Erase and start over", danger:true});
+  if (ok) {
     try { IDB.db?.close(); IDB.db = null; } catch {}
     try { localStorage.clear(); indexedDB.deleteDatabase("pitaka"); } catch {}
     location.reload();
@@ -4275,7 +4284,7 @@ $("#st-lock-off").onclick = async () => {
   const c = lockCfg(); if (!c) return;
   ({fails, coolUntil} = loadLockTries());
   if (Date.now() < coolUntil) { toast(`Too many tries. Wait ${Math.ceil((coolUntil-Date.now())/1000)} seconds.`); return; }
-  const pin = prompt("Enter your current PIN to turn off App Lock.");
+  const pin = await uiPrompt({title:"Turn off App Lock", message:"Enter your current PIN to disable App Lock.", label:"Current PIN", okText:"Turn off", password:true, inputMode:"numeric", maxLength:6});
   if (pin === null) return;
   const h = await pinHash(pin.trim(), c.salt, c.iter);
   if (h !== c.hash) {
@@ -4284,7 +4293,6 @@ $("#st-lock-off").onclick = async () => {
     else { saveLockTries(fails, coolUntil); toast("Wrong PIN."); }
     return;
   }
-  if (!confirm("Turn off the app lock?")) return;
   setLockCfg(null); fails = 0; coolUntil = 0; lockSettingsUI(); toast("App lock off");
 };
 $("#st-lock-after").onchange = () => { const c = lockCfg(); if (!c) return; c.after = Number($("#st-lock-after").value); setLockCfg(c); lockSettingsUI(); };
@@ -4322,12 +4330,13 @@ const AF = {range:"all", from:"", to:"", cat:"", min:"", max:""};
       </div>
       <div class="two" id="af-dates" hidden><div><label for="af-from">From</label><input type="date" id="af-from"></div><div><label for="af-to">To</label><input type="date" id="af-to"></div></div>
       <div class="two"><div><label for="af-cat">Category</label><select id="af-cat"></select></div><div class="two" style="gap:6px"><div><label for="af-min">Min ₱</label><input id="af-min" inputmode="decimal" placeholder="0"></div><div><label for="af-max">Max ₱</label><input id="af-max" inputmode="decimal" placeholder="Any"></div></div></div>
-      <div class="btns" style="margin-top:var(--s-3)"><button type="button" class="btn sm" id="af-clear">Clear filters</button></div>
+      <div class="btns" style="margin-top:var(--s-3)"><button type="button" class="btn sm" id="af-clear">Clear filters</button><button type="button" class="btn sm" id="af-csv">Export CSV</button></div>
     </div>`);
   $("#af-toggle").onclick = () => { const p = $("#af-panel"); p.hidden = !p.hidden; $("#af-toggle").setAttribute("aria-expanded", String(!p.hidden)); if (!p.hidden) fillCats(); };
   $("#af-range").onclick = e => { const b = e.target.closest("[data-afr]"); if (!b) return; AF.range = b.dataset.afr; $$("#af-range .chip").forEach(c => c.setAttribute("aria-pressed", String(c === b))); $("#af-dates").hidden = AF.range !== "custom"; renderActivity(true); };
   ["af-from","af-to","af-cat","af-min","af-max"].forEach(id => $("#"+id).addEventListener("input", () => { AF.from = $("#af-from").value; AF.to = $("#af-to").value; AF.cat = $("#af-cat").value; AF.min = $("#af-min").value; AF.max = $("#af-max").value; renderActivity(true); }));
   $("#af-clear").onclick = () => { Object.assign(AF, {range:"all", from:"", to:"", cat:"", min:"", max:""}); ["af-from","af-to","af-min","af-max"].forEach(id => $("#"+id).value = ""); $("#af-cat").value = ""; $$("#af-range .chip").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.afr === "all"))); $("#af-dates").hidden = true; renderActivity(true); };
+  $("#af-csv").onclick = () => { const rows = lastActFiltered.length ? lastActFiltered : []; if (!rows.length) { toast("No matching transactions to export."); return; } downloadTextFile(`pitaka-activity-${todayStr()}.csv`, transactionsToCsv(rows, state.accounts), "text/csv;charset=utf-8", `Exported ${rows.length} transactions to CSV`); };
   function fillCats(){ const cur = $("#af-cat").value; $("#af-cat").innerHTML = `<option value="">All categories</option>` + state.categories.map(c => `<option${c.name===cur?" selected":""}>${esc(c.name)}</option>`).join(""); }
 })();
 function afRange(){
@@ -4354,11 +4363,10 @@ renderActivity = function(force){
   _actTotalCount = all.length;
   state.txns = shown;
   try { _renderActivity7785(force); } finally { state.txns = all; _actTotalCount = null; }
-  // totals for what's on screen (after the search, type and account filters too)
-  const ids = new Set($$("#act-list [data-tx]").map(x => x.dataset.tx));
-  const vis = shown.filter(t => ids.has(t.id)), sp = vis.filter(t => t.type === "expense").reduce((s,t) => s + Number(t.amount), 0), inc = vis.filter(t => t.type === "income").reduce((s,t) => s + Number(t.amount), 0);
+  // totals across the entire filtered list (even when paginated)
+  const {count, sp, inc} = lastActStats;
   const n = afActive(), cnt = $("#af-count"); if (cnt) { cnt.hidden = !n; cnt.textContent = n; }
-  const sum = $("#af-sum"); if (sum) sum.innerHTML = vis.length ? `${vis.length} record${vis.length > 1 ? "s" : ""}${sp ? ` · <span class="neg">−${esc(pesoShort(sp))}</span>` : ""}${inc ? ` · <span class="pos">+${esc(pesoShort(inc))}</span>` : ""}` : "";
+  const sum = $("#af-sum"); if (sum) sum.innerHTML = count ? `${count} record${count > 1 ? "s" : ""}${sp ? ` · <span class="neg">−${esc(pesoShort(sp))}</span>` : ""}${inc ? ` · <span class="pos">+${esc(pesoShort(inc))}</span>` : ""}` : "";
 };
 /* ---------- 6. fewer colors: color now means something ----------
    Icons and progress bars use your accent. Red = over budget or owed, amber = almost
@@ -4951,9 +4959,10 @@ INSIGHT.inflation = function(){
     </div></div>
     <div class="btns" style="margin-top:var(--s-4)"><button type="button" class="btn" data-infl-set>Use my own inflation rate</button></div>`];
 };
-document.addEventListener("click", e => {
+document.addEventListener("click", async e => {
   if (!e.target.closest("[data-infl-set]")) return;
-  const cur = state.inflation?.manual, v = prompt(`Inflation rate to compare against (% a year). Leave empty to use the official PSA figure.`, cur != null ? cur : "");
+  const cur = state.inflation?.manual;
+  const v = await uiPrompt({title:"Custom inflation rate", message:"Inflation rate to compare against (% a year). Leave empty to use the official PSA figure.", label:"Rate (% a year)", value: cur != null ? String(cur) : "", placeholder:"e.g. 5.0", okText:"Save", inputMode:"decimal"});
   if (v === null) return;
   state.inflation ||= {series:[]};
   const n = parseFloat(String(v).replace(/[^\d.\-]/g, ""));

@@ -1567,3 +1567,10 @@ label.btn:focus-within{outline:2px solid var(--focus);outline-offset:2px}
     width:min(560px,calc(100vw - 320px));
   }
 }
+
+/* Phase 1: custom confirm/prompt modal & Activity pagination */
+#d-modal{max-width:440px}
+#d-modal .sheet-foot{justify-content:flex-end}
+#d-modal .sheet-foot .btn{min-width:96px}
+.act-more-wrap{display:flex;justify-content:center;margin-top:var(--s-4)}
+.act-more-wrap .btn{min-width:190px}

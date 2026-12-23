@@ -350,6 +350,32 @@ const tests = {
     await ctx.close();
     if (problems.length) throw new Error(problems.join(" | "));
     if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "Activity pagination shows 100 rows and custom modal replaces native confirm"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    await page.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem("pitaka-state-v1"));
+      const today = window.__pitaka.todayStr();
+      for (let i = 0; i < 120; i++) s.txns.push({id:"pg"+i, ts:2000+i, type:"expense", amount:10, category:"Food", from:"gc", date:today, note:"Item "+i});
+      localStorage.setItem("pitaka-state-v1", JSON.stringify(s));
+    });
+    await page.reload(); await page.waitForTimeout(800);
+    await go(page, "activity"); await page.waitForTimeout(400);
+    const initialRows = await page.locator("#act-list [data-tx]").count();
+    const hasMore = await page.isVisible("#act-more");
+    if (initialRows !== 100 || !hasMore) throw new Error(`expected 100 rows + #act-more, got ${initialRows} / ${hasMore}`);
+    await page.click("#act-more"); await page.waitForTimeout(300);
+    const afterRows = await page.locator("#act-list [data-tx]").count();
+    if (afterRows <= 100) throw new Error(`#act-more did not load more rows: ${afterRows}`);
+    await page.click("#menu-btn"); await page.waitForTimeout(250);
+    await page.click('#drawer [data-dr="settings"]'); await page.waitForTimeout(300);
+    await page.click("#st-reset"); await page.waitForTimeout(250);
+    const modalOpen = await page.evaluate(() => document.querySelector("#d-modal")?.open);
+    if (!modalOpen) throw new Error("custom #d-modal did not open for Settings -> Erase");
+    await page.click("#md-cancel"); await page.waitForTimeout(200);
+    await ctx.close();
+    if (errors.length) throw new Error(errors.join(" | "));
   }
 };
 
