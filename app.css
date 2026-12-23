@@ -1686,3 +1686,52 @@ label.btn:focus-within{outline:2px solid var(--focus);outline-offset:2px}
 .btn.sm svg{width:15px;height:15px}
 .wish-acts [data-wish-del]{min-width:40px;padding:8px 10px}
 @media (max-width:480px){.scen-grid{grid-template-columns:1fr}.ol-pillar{grid-template-columns:68px 1fr auto}.ol-safe{text-align:left;width:100%}.warn-item{flex-direction:column}}
+
+/* Customize dashboard: visual live & sample tile previews */
+.dd-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:var(--s-3)}
+.dd-bar .range-chips{display:flex;flex-wrap:wrap;gap:6px}
+.dd-card{background:var(--surface);border:var(--hair);border-radius:var(--r-md);padding:12px;margin-bottom:10px;min-width:0}
+.dd-card.is-on{border-color:color-mix(in oklch,var(--brand) 42%,var(--line))}
+.dd-head{display:flex;align-items:center;gap:10px;min-width:0}
+.dd-head input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--brand);flex:none}
+.dd-head .body{flex:1;min-width:0;margin:0;cursor:pointer}
+.dd-title-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dd-head .t{font-weight:700;font-size:.95rem;color:var(--text)}
+.dd-head .s{font-size:.8rem;color:var(--text-2);margin-top:2px;font-weight:400;line-height:1.35}
+.dd-badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:.68rem;font-weight:700;white-space:nowrap}
+.dd-badge.top6{background:color-mix(in oklch,var(--brand) 14%,transparent);color:var(--brand)}
+.dd-badge.more{background:var(--surface-2);color:var(--text-2)}
+.dd-badge.auto{background:color-mix(in oklch,var(--interest) 18%,transparent);color:var(--interest)}
+.dd-badge.off{background:var(--surface-2);color:var(--text-2)}
+.dd-acts{display:flex;gap:4px;flex:none}
+.dd-acts .mv{width:40px;height:40px}
+.dd-prev-wrap{margin-top:10px;border-radius:var(--r-sm);background:var(--bg);border:var(--hair);overflow:hidden}
+.dd-prev-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line);font-size:.72rem;color:var(--text-2)}
+.dd-prev-tag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:.68rem;font-weight:700;background:color-mix(in oklch,var(--brand) 14%,transparent);color:var(--brand)}
+.dd-prev-tag.sample{background:var(--surface-2);color:var(--text-2)}
+.dd-prev-exp{background:none;border:0;color:var(--brand);font-weight:600;font-size:.74rem;padding:4px 6px;min-height:32px;cursor:pointer;position:relative;flex:none}
+.dd-prev-exp::after{content:"";position:absolute;left:-4px;right:-4px;top:50%;height:44px;transform:translateY(-50%)}
+.dd-prev-box{padding:10px;max-height:196px;overflow:hidden;position:relative}
+.dd-prev-box:not(.expanded):not(.short)::after{content:"";position:absolute;left:0;right:0;bottom:0;height:28px;background:linear-gradient(to bottom,transparent,var(--bg));pointer-events:none}
+.dd-prev-box.expanded{max-height:none}
+.dd-prev-stage{pointer-events:none;user-select:none;min-width:0;max-width:100%;overflow:hidden;font-size:.88rem}
+.dd-prev-stage *{max-width:100%}
+.dd-prev-stage .hero{padding:12px 14px;margin:0}
+.dd-prev-stage .hero-num{font-size:1.55rem}
+.dd-prev-stage .hero-switch{display:none}
+.dd-prev-stage .row{min-height:46px;padding:8px 10px}
+.dd-prev-stage .kpi{padding:10px 12px}
+.dd-prev-stage .bars6{height:104px;padding:10px 8px 6px}
+.dd-prev-stage .chart{height:84px}
+.dd-prev-stage .donut{width:92px;height:92px}
+.dd-prev-stage .quick{gap:6px}
+.dd-prev-stage .qa{padding:8px 4px;font-size:.72rem}
+.dd-prev-stage .outlook-card{box-shadow:none}
+.dd-prev-stage .alert{padding:10px 12px}
+.dd-prev-stage .bar-row{padding:8px 10px}
+.dd-prev-stage .gauge-card{padding:10px 12px}
+.dd-prev-note{padding:6px 10px;border-top:1px solid var(--line);font-size:.74rem;color:var(--text-2);background:var(--surface-2)}
+#dd-list.compact .dd-prev-wrap{display:none}
+#dd-list.compact .dd-card{padding:10px 12px;margin-bottom:6px}
+@media (max-width:380px){.dd-head{gap:8px}.dd-acts .mv{width:36px;height:36px}.dd-head .t{font-size:.9rem}}
+

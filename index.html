@@ -684,6 +684,14 @@
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-h"><h3 id="dd-title">Customize dashboard</h3><button type="button" class="x" data-close aria-label="Close"><span data-icon="x"></span></button></div>
     <p class="hint" style="margin-top:0">Turn tiles on or off and move them up or down. The first 6 you have on show right away; the rest are under <b>More on Home</b> at the bottom.</p>
+    <div class="dd-bar">
+      <div class="range-chips" id="dd-filter" role="group" aria-label="Filter dashboard tiles" style="margin:0">
+        <button type="button" class="chip" data-ddflt="all" aria-pressed="true">All</button>
+        <button type="button" class="chip" data-ddflt="on" aria-pressed="false">On Home</button>
+        <button type="button" class="chip" data-ddflt="off" aria-pressed="false">Available</button>
+      </div>
+      <button type="button" class="chip" id="dd-showprev" aria-pressed="true">Previews</button>
+    </div>
     <div id="dd-list" style="margin-top:var(--s-3)"></div>
     <div class="sheet-foot"><button type="button" class="btn" id="dd-reset">Reset to default</button><button type="button" class="btn primary" data-close>Done</button></div>
   </div>

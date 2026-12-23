@@ -1926,21 +1926,245 @@ function openCatDetail(name, keep){
   openSheet($("#d-catdetail"), keep);
 }
 
-/* ---------- dashboard customize ---------- */
+/* ---------- dashboard customize (visual previews) ---------- */
+let ddFilter = "all";
+let ddShowPreviews = true;
+let ddSessionIds = null;
+const ddExpanded = new Set();
+const ddPreviewCache = new Map();
+
+function sampleTilePreview(id){
+  const sRow = (ic, col, title, sub, amt, amtCls="") =>
+    `<div class="row"><span class="avatar" style="--c:${col}">${icon(ic)}</span><span class="body"><span class="t" style="display:block">${esc(title)}</span><span class="s" style="display:block">${esc(sub)}</span></span><span class="end amt ${amtCls}">${esc(amt)}</span></div>`;
+  const sBar = (title, sub, amt, pct, col="var(--brand)") =>
+    `<div class="bar-row"><div class="top"><div><div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></div><div class="amt">${esc(amt)}</div></div><div class="bar"><i style="width:${pct}%;background:${col}"></i></div></div>`;
+
+  if (id === "alerts") return {
+    html: `<div class="alerts" style="margin-top:0"><div class="alert"><div class="body"><div class="t">BPI Card is due in 3 days</div><div class="s">Pay ₱4,200.00 by Jan 15</div></div><span class="btn primary sm">Pay</span></div></div>`,
+    note: "Shows automatically when bills or promos are due"
+  };
+  if (id === "monthstart") return {
+    html: `<div class="ms-card"><div class="ms-ic">${icon("star")}</div><div class="body"><div class="t">New month, fresh start</div><div class="s">Review last month and check balances.</div><div class="btns" style="margin-top:8px"><span class="btn primary sm">See review</span><span class="btn sm">Check balances</span></div></div></div>`,
+    note: "Shows during the first 10 days of each month"
+  };
+  if (id === "setup") return {
+    html: `<div class="setup"><ol class="steps"><li class="done"><span>Add your accounts</span></li><li><span>Set a monthly budget</span></li><li><span>Turn on Sheet sync</span></li></ol></div>`,
+    note: "Hides automatically once completed"
+  };
+  if (id === "inflation") return {
+    html: `<div class="infl-card good"><div class="ic-top"><span class="pill good">Yes</span><span class="ic-src">Inflation 3.2% · Sample</span></div><div class="ic-vs"><div><span>Your money earns</span><b>5.2%</b></div><div class="ic-x">vs</div><div><span>Prices rise</span><b>3.2%</b></div></div><div class="ic-meter"><i style="width:100%"></i><b style="left:62%"></b></div><p class="ic-line">You’re ahead by about 2.0% a year in real terms.</p></div>`,
+    note: "Shows once you add account balances"
+  };
+  if (id === "invest") return {
+    html: `<div class="kpis"><div class="kpi"><div class="k">Value</div><div class="v">₱52,400</div><div class="s">₱48,000 put in</div></div><div class="kpi"><div class="k">Gain or loss</div><div class="v pos">+₱4,400</div><div class="s">9.2%</div></div></div><div class="list" style="margin-top:8px">${sRow("trend", "var(--brand)", "VOO", "100% of investments", "₱52,400")}</div>`,
+    note: "Shows your holdings once you add an investment account"
+  };
+  if (id === "structure"){
+    const top = [["Food",4200],["Bills",3100],["Transport",1500],["Fun",1200]];
+    return {
+      html: `<div class="donut-wrap">${donutSvg(top, 10000)}<div class="donut-legend">${top.map(([c,v]) => `<div><i style="background:${catColor(c)}"></i><span>${esc(c)}</span><b>${Math.round(v/100)}%</b></div>`).join("")}</div></div>`,
+      note: "Sample preview — updates as you log expenses"
+    };
+  }
+  if (id === "credit") return {
+    html: `<div class="list">${sBar("BPI Rewards", "24% of ₱50k used", "₱12,000", 24, "var(--brand)")}</div>`,
+    note: "Sample preview — add a credit card or PayLater"
+  };
+  if (id === "loans") return {
+    html: `<div class="list">${sRow("handout", "#0F6D7D", "Carlo", "Carlo owes you", "₱1,200")}</div>`,
+    note: "Sample preview — track money lent or borrowed"
+  };
+  if (id === "spending") return {
+    html: `<div class="list">${sBar("Food", "46% of spending", "₱3,450", 46, catColor("Food"))}${sBar("Bills", "38% of spending", "₱2,800", 38, catColor("Bills"))}${sBar("Transport", "16% of spending", "₱1,200", 16, catColor("Transport"))}</div>`,
+    note: "Sample preview — updates as you log expenses"
+  };
+  if (id === "bigbuys") return {
+    html: `<div class="list">${sRow("bag", catColor("Shopping"), "Groceries", "Food · 2d ago", "−₱2,450", "neg")}${sRow("bolt", catColor("Bills"), "Electric bill", "Bills · 5d ago", "−₱1,980", "neg")}</div>`,
+    note: "Sample preview — shows your top purchases (30d)"
+  };
+  if (id === "recent") return {
+    html: `<div class="list">${sRow("food", catColor("Food"), "Lunch", "Food · Today", "−₱180", "neg")}${sRow("briefcase", "var(--brand)", "Salary", "Income · Yesterday", "+₱25,000", "pos")}</div>`,
+    note: "Sample preview — shows your latest records"
+  };
+  if (id === "accounts") return {
+    html: `<div class="list">${sRow("bank", "#0B5D45", "Maya Savings", "6.0% · added daily", "₱42,500")}${sRow("phone", "#2F6FD1", "GCash", "No interest", "₱4,850")}</div>`,
+    note: "Sample preview — shows your biggest accounts"
+  };
+  if (id === "plan"){
+    const R = 22, C = 2 * Math.PI * R;
+    return {
+      html: `<div class="plan-head"><div><div class="k">Planned each month</div><div class="v">₱25,000</div><div class="s">₱10,000 of your usual income is unplanned</div></div><svg class="ring" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="${R}" fill="none" stroke="var(--surface-2)" stroke-width="6"/><circle cx="28" cy="28" r="${R}" fill="none" stroke="var(--brand)" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(C*0.65).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 28 28)"/><text x="28" y="32" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)" font-family="var(--font-sans)">65%</text></svg></div>`,
+      note: "Sample preview — create a monthly plan to track"
+    };
+  }
+  if (id === "cattrends") return {
+    html: `<div class="list">${sBar("Food", "+12% vs usual", "₱3,450", 72, "var(--neg)")}${sBar("Transport", "−8% vs usual", "₱1,200", 42, "var(--brand)")}</div>`,
+    note: "Sample preview — builds after a month of logging"
+  };
+  return null;
+}
+
+function getTilePreview(id){
+  if (ddPreviewCache.has(id)) return ddPreviewCache.get(id);
+  let raw = "";
+  try { raw = (TILE[id] ? TILE[id]() : "") || ""; } catch { raw = ""; }
+  const hasLiveContent = !!raw.trim();
+  const body = raw
+    .replace(/^<div class="section-h">[\s\S]*?<\/div>/, "")
+    .replace(/\sid="[^"]*"/g, "")
+    .trim();
+  const sample = sampleTilePreview(id);
+  const res = (!hasLiveContent || /class="empty"/.test(body)) && sample
+    ? { html: sample.html, isSample: true, note: sample.note || "Sample preview — updates with your data", hasLiveContent }
+    : { html: body || `<div class="empty">No preview available yet.</div>`, isSample: !hasLiveContent, note: hasLiveContent ? "" : "Shows automatically when active", hasLiveContent };
+  ddPreviewCache.set(id, res);
+  return res;
+}
+
+function dashPlacementMap(){
+  const map = new Map();
+  let slot = 0;
+  for (const it of state.dashboard){
+    if (!it.on) { map.set(it.id, { cls: "off", label: "Off" }); continue; }
+    if (!getTilePreview(it.id).hasLiveContent) { map.set(it.id, { cls: "auto", label: "Auto when active" }); continue; }
+    slot++;
+    map.set(it.id, slot <= HOME_FIRST ? { cls: "top6", label: `On Home · #${slot}` } : { cls: "more", label: "More on Home" });
+  }
+  return map;
+}
+
+function updateDdBoxHeights(){
+  if (!ddShowPreviews) return;
+  $$("#dd-list .dd-prev-box").forEach(box => {
+    const expBtn = box.closest(".dd-prev-wrap")?.querySelector("[data-ddexp]");
+    if (box.classList.contains("expanded")){
+      box.classList.remove("short");
+      if (expBtn) expBtn.hidden = false;
+      return;
+    }
+    const isShort = box.scrollHeight <= 204;
+    box.classList.toggle("short", isShort);
+    if (expBtn) expBtn.hidden = isShort;
+  });
+}
+
 function renderDashList(){
   const d = state.dashboard;
-  $("#dd-list").innerHTML = d.map((it,i)=>{ const t = DASH_TILES.find(x=>x.id===it.id); if (!t) return "";
-    return `<div class="dash-item"><input type="checkbox" id="dd-${it.id}" data-ddon="${it.id}" ${it.on?"checked":""}><label for="dd-${it.id}" class="body" style="margin:0;font-size:1rem;color:var(--text)"><span class="t" style="display:block">${esc(t.name)}</span><span class="s" style="display:block;font-weight:400">${esc(t.desc)}</span></label>
-      <button type="button" class="mv" data-ddup="${i}" aria-label="Move ${esc(t.name)} up" ${i===0?"disabled":""}>${icon("up")}</button><button type="button" class="mv" data-dddown="${i}" aria-label="Move ${esc(t.name)} down" ${i===d.length-1?"disabled":""}>${icon("down")}</button></div>`; }).join("");
+  const valid = d.map((it, idx) => ({ it, idx, t: DASH_TILES.find(x => x.id === it.id) })).filter(x => x.t);
+  const onCount = valid.filter(x => x.it.on).length;
+  const offCount = valid.length - onCount;
+  const fltLabels = { all: `All (${valid.length})`, on: `On Home (${onCount})`, off: `Available (${offCount})` };
+  $$("#dd-filter [data-ddflt]").forEach(btn => {
+    const k = btn.dataset.ddflt;
+    btn.textContent = fltLabels[k] || k;
+    btn.setAttribute("aria-pressed", String(ddFilter === k));
+  });
+  if ($("#dd-showprev")) $("#dd-showprev").setAttribute("aria-pressed", String(ddShowPreviews));
+  const listEl = $("#dd-list");
+  listEl.classList.toggle("compact", !ddShowPreviews);
+
+  let shown;
+  if (ddFilter === "all"){
+    shown = valid;
+  } else {
+    if (!ddSessionIds) ddSessionIds = new Set(valid.filter(x => x.it.on === (ddFilter === "on")).map(x => x.it.id));
+    shown = valid.filter(x => ddSessionIds.has(x.it.id));
+  }
+
+  if (!shown.length){
+    listEl.innerHTML = `<div class="empty">${ddFilter === "off" ? "All dashboard tiles are already on Home." : "No tiles turned on yet. Switch to Available to add some."}</div>`;
+    return;
+  }
+
+  const place = dashPlacementMap();
+  const canMove = ddFilter !== "off";
+  listEl.innerHTML = shown.map(({ it, idx, t }, vi) => {
+    const pl = place.get(it.id) || { cls: "off", label: "Off" };
+    const prev = getTilePreview(it.id);
+    const exp = ddExpanded.has(it.id);
+    const prevIdx = vi > 0 ? shown[vi - 1].idx : -1;
+    const nextIdx = vi < shown.length - 1 ? shown[vi + 1].idx : -1;
+    const acts = canMove ? `<div class="dd-acts"><button type="button" class="mv" data-ddup="${idx}" data-swap="${prevIdx}" aria-label="Move ${esc(t.name)} up" ${prevIdx < 0 ? "disabled" : ""}>${icon("up")}</button><button type="button" class="mv" data-dddown="${idx}" data-swap="${nextIdx}" aria-label="Move ${esc(t.name)} down" ${nextIdx < 0 ? "disabled" : ""}>${icon("down")}</button></div>` : "";
+    return `<div class="dd-card${it.on ? " is-on" : ""}" data-ddrow="${esc(it.id)}">
+      <div class="dd-head">
+        <input type="checkbox" id="dd-${esc(it.id)}" data-ddon="${esc(it.id)}" ${it.on ? "checked" : ""}>
+        <label for="dd-${esc(it.id)}" class="body"><span class="dd-title-row"><span class="t">${esc(t.name)}</span><span class="dd-badge ${pl.cls}">${esc(pl.label)}</span></span><span class="s" style="display:block">${esc(t.desc)}</span></label>
+        ${acts}
+      </div>
+      <div class="dd-prev-wrap">
+        <div class="dd-prev-bar">
+          <span class="dd-prev-tag${prev.isSample ? " sample" : ""}">${prev.isSample ? "Sample preview" : "Live preview"}</span>
+          <button type="button" class="dd-prev-exp" data-ddexp="${esc(it.id)}" aria-expanded="${exp}">${exp ? "Less" : "Full preview"}</button>
+        </div>
+        <div class="dd-prev-box${exp ? " expanded" : ""}"><div class="dd-prev-stage" inert aria-hidden="true">${prev.html}</div></div>
+        ${prev.note ? `<div class="dd-prev-note">${esc(prev.note)}</div>` : ""}
+      </div>
+    </div>`;
+  }).join("");
+  requestAnimationFrame(updateDdBoxHeights);
 }
-function openDash(){ renderDashList(); openSheet($("#d-dash")); }
+
+function openDash(){
+  ddPreviewCache.clear();
+  ddExpanded.clear();
+  ddFilter = "all";
+  ddSessionIds = null;
+  renderDashList();
+  openSheet($("#d-dash"));
+}
+
+$("#dd-filter")?.addEventListener("click", e => {
+  const b = e.target.closest("[data-ddflt]"); if (!b) return;
+  ddFilter = b.dataset.ddflt;
+  ddSessionIds = null;
+  renderDashList();
+});
+
+$("#dd-showprev")?.addEventListener("click", () => {
+  ddShowPreviews = !ddShowPreviews;
+  $("#dd-showprev").setAttribute("aria-pressed", String(ddShowPreviews));
+  $("#dd-list").classList.toggle("compact", !ddShowPreviews);
+  if (ddShowPreviews) requestAnimationFrame(updateDdBoxHeights);
+});
+
 $("#dd-list").onclick = e => {
   let b;
-  if ((b = e.target.closest("[data-ddup]"))){ const i = +b.dataset.ddup; [state.dashboard[i-1], state.dashboard[i]] = [state.dashboard[i], state.dashboard[i-1]]; save(); renderDash(); renderDashList(); $(`[data-ddup="${i-1}"]`)?.focus(); }
-  else if ((b = e.target.closest("[data-dddown]"))){ const i = +b.dataset.dddown; [state.dashboard[i+1], state.dashboard[i]] = [state.dashboard[i], state.dashboard[i+1]]; save(); renderDash(); renderDashList(); $(`[data-dddown="${i+1}"]`)?.focus(); }
+  if ((b = e.target.closest("[data-ddexp]"))){
+    const id = b.dataset.ddexp;
+    const nowExp = !ddExpanded.has(id);
+    if (nowExp) ddExpanded.add(id); else ddExpanded.delete(id);
+    const box = b.closest(".dd-prev-wrap")?.querySelector(".dd-prev-box");
+    if (box) { box.classList.toggle("expanded", nowExp); if (!nowExp) box.classList.remove("short"); }
+    b.setAttribute("aria-expanded", String(nowExp));
+    b.textContent = nowExp ? "Less" : "Full preview";
+    return;
+  }
+  if ((b = e.target.closest("[data-ddup], [data-dddown]"))){
+    const i = +b.dataset[b.hasAttribute("data-ddup") ? "ddup" : "dddown"];
+    const j = +b.dataset.swap;
+    const isUp = b.hasAttribute("data-ddup");
+    if (isNaN(j) || j < 0 || j >= state.dashboard.length) return;
+    [state.dashboard[i], state.dashboard[j]] = [state.dashboard[j], state.dashboard[i]];
+    save(); renderDash(); renderDashList();
+    $(`#dd-list [${isUp ? "data-ddup" : "data-dddown"}="${j}"]`)?.focus();
+  }
 };
-$("#dd-list").onchange = e => { const b = e.target.closest("[data-ddon]"); if (!b) return; const it = state.dashboard.find(x=>x.id===b.dataset.ddon); it.on = b.checked; save(); renderDash(); };
-$("#dd-reset").onclick = () => { const before = snapshot(); state.dashboard = DEFAULT_DASH.map(id=>({id, on:!DASH_OFF.includes(id)})); save(); renderDash(); renderDashList(); toast("Dashboard reset", () => { restore(before, "Change undone"); renderDashList(); }); };
+
+$("#dd-list").onchange = e => {
+  const b = e.target.closest("[data-ddon]"); if (!b) return;
+  const it = state.dashboard.find(x => x.id === b.dataset.ddon); if (!it) return;
+  it.on = b.checked;
+  save(); renderDash(); renderDashList();
+};
+
+$("#dd-reset").onclick = () => {
+  const before = snapshot();
+  ddPreviewCache.clear();
+  ddSessionIds = null;
+  state.dashboard = DEFAULT_DASH.map(id => ({ id, on: !DASH_OFF.includes(id) }));
+  save(); renderDash(); renderDashList();
+  toast("Dashboard reset", () => { ddPreviewCache.clear(); ddSessionIds = null; restore(before, "Change undone"); renderDashList(); });
+};
 
 /* ---------- personalization ---------- */
 Object.assign(P, {
@@ -3799,7 +4023,7 @@ const _renderDashList = renderDashList;
 renderDashList = function(){
   const list = $("#dd-list"), first = new Map([...list.children].map(el => [el.dataset.ddrow, el.getBoundingClientRect().top]));
   _renderDashList();
-  [...list.children].forEach((el,i) => { el.dataset.ddrow = state.dashboard[i]?.id || String(i); });
+  [...list.children].forEach((el,i) => { if (!el.dataset.ddrow) el.dataset.ddrow = state.dashboard[i]?.id || String(i); });
   if (calm() || !first.size) return;
   [...list.children].forEach(el => { const top = first.get(el.dataset.ddrow); if (top==null) return; const dy = top - el.getBoundingClientRect().top; if (Math.abs(dy) > 1) el.animate([{transform:`translateY(${dy}px)`},{transform:"none"}], {duration:260, easing:"cubic-bezier(.22,1,.36,1)"}); });
 };

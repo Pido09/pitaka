@@ -691,6 +691,52 @@ const tests = {
       throw new Error(`Wishlist skip failed: status=${afterSkip.wishlist[0]?.status} saved=${saved}`);
     }
     if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "Customize dashboard shows visual tile previews, filters Available tiles, and toggles preview mode"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    await page.click("#menu-btn"); await page.waitForTimeout(250);
+    await page.click('#drawer [data-dr="dash"]'); await page.waitForTimeout(350);
+    const initial = await page.evaluate(() => ({
+      open: !!document.querySelector("#d-dash")?.open,
+      cards: document.querySelectorAll("#dd-list .dd-card").length,
+      stages: document.querySelectorAll("#dd-list .dd-prev-stage").length,
+      overflow: document.querySelector("#d-dash").scrollWidth > document.querySelector("#d-dash").clientWidth + 1
+    }));
+    if (!initial.open || initial.cards < 20 || initial.stages !== initial.cards) {
+      throw new Error(`bad initial Customize state: ${JSON.stringify(initial)}`);
+    }
+    if (initial.overflow) throw new Error("Customize dashboard overflows horizontally");
+    await page.click('#dd-filter [data-ddflt="off"]'); await page.waitForTimeout(250);
+    const offBefore = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll("#dd-list .dd-card")];
+      return {
+        count: cards.length,
+        anyChecked: cards.some(c => c.querySelector('input[type="checkbox"]').checked),
+        firstId: cards[0]?.dataset.ddrow
+      };
+    });
+    if (!offBefore.count || offBefore.anyChecked) throw new Error(`Available filter bad state: ${JSON.stringify(offBefore)}`);
+    await page.click(`#dd-list .dd-card[data-ddrow="${offBefore.firstId}"] input[type="checkbox"]`);
+    await page.waitForTimeout(250);
+    const afterToggle = await page.evaluate(id => {
+      const card = document.querySelector(`#dd-list .dd-card[data-ddrow="${id}"]`);
+      const s = JSON.parse(localStorage.getItem("pitaka-state-v1"));
+      const entry = s.dashboard.find(x => x.id === id);
+      return { stillVisible: !!card, isOn: card?.classList.contains("is-on"), persistedOn: !!entry?.on };
+    }, offBefore.firstId);
+    if (!afterToggle.stillVisible || !afterToggle.isOn || !afterToggle.persistedOn) {
+      throw new Error(`Toggle in Available tab failed: ${JSON.stringify(afterToggle)}`);
+    }
+    await page.click("#dd-showprev"); await page.waitForTimeout(200);
+    const compact = await page.evaluate(() => ({
+      hasCompact: document.querySelector("#dd-list").classList.contains("compact"),
+      prevHidden: [...document.querySelectorAll("#dd-list .dd-prev-wrap")].every(el => getComputedStyle(el).display === "none")
+    }));
+    if (!compact.hasCompact || !compact.prevHidden) throw new Error(`Compact mode failed: ${JSON.stringify(compact)}`);
+    await page.click("#dd-showprev"); await page.waitForTimeout(200);
+    await ctx.close();
+    if (errors.length) throw new Error(errors.join(" | "));
   }
 };
 
