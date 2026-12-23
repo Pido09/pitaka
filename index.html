@@ -91,6 +91,7 @@
     <div class="section"><div class="section-h"><h2>Monthly plan</h2><button type="button" class="link" id="edit-plan">Edit plan</button></div><div id="plan-list"></div></div>
     <div class="section"><div class="section-h"><h2>What you own and owe</h2></div><div id="balsheet"></div></div>
     <div class="section"><div class="section-h"><h2>Emergency runway</h2></div><div id="runway-sum"></div></div>
+    <div class="section"><div class="section-h"><h2>Money outlook</h2><button type="button" class="link" data-insight="outlook">Full report</button></div><div id="outlook-sum"></div></div>
     <div class="section"><div class="section-h"><h2>Cards and PayLater</h2></div><div id="cards-sum"></div></div>
     <div class="section"><div class="section-h"><h2>Lent and borrowed</h2></div><div id="loans-sum"></div></div>
     <div class="section"><div class="section-h"><h2>Interest earned</h2></div><div id="int-sum"></div></div>
@@ -139,6 +140,8 @@
     <button type="button" class="d-item" data-go="plan"><span data-icon="target"></span>Plan</button>
   </nav>
   <nav aria-label="Plan and track">
+    <button type="button" class="d-item" data-insight="outlook"><span data-icon="shield"></span>Money outlook</button>
+    <button type="button" class="d-item" data-afford><span data-icon="trend"></span>Can I afford it?</button>
     <button type="button" class="d-item" data-dr="budgets"><span data-icon="piggy"></span>Budgets</button>
     <button type="button" class="d-item" data-dr="subs"><span data-icon="tv"></span>Subscriptions</button>
     <button type="button" class="d-item" data-dr="recs"><span data-icon="clock"></span>Scheduled</button>
@@ -505,6 +508,7 @@
       <div class="set-row"><div><div class="t">Pay from</div><div class="s">Account picked first for new expenses</div></div><select id="st-acct" aria-label="Default account"></select></div>
       <div class="set-row"><div><div class="t">Open on</div><div class="s">The page you see first</div></div><select id="st-start" aria-label="Start page"><option value="home">Home</option><option value="accounts">Accounts</option><option value="activity">Activity</option><option value="plan">Plan</option><option value="summary">Summary</option></select></div>
       <div class="set-row"><div><div class="t">Funny lines</div><div class="s">The short line under your greeting</div></div><button type="button" class="set-switch" role="switch" id="st-quips" aria-checked="true" aria-label="Funny lines"><span class="switch"></span></button></div>
+      <div class="set-row"><div><div class="t">Warning tone</div><div class="s">How blunt Pitaka’s spending warnings are</div></div><select id="st-coach" aria-label="Warning tone"><option value="direct">Direct</option><option value="strict">Strict (tough love)</option><option value="calm">Calm</option></select></div>
       <div class="set-row"><div><div class="t">Menu handle</div><div class="s">The small tab on the left edge</div></div><button type="button" class="set-switch" role="switch" id="st-handle" aria-checked="true" aria-label="Menu handle"><span class="switch"></span></button></div>
     </div></section>
 
@@ -579,6 +583,7 @@
       <div id="t-to-wrap" hidden><label for="t-to" id="t-to-label">To</label><select id="t-to"></select></div>
     </div>
     <p class="hint" id="t-fx-hint" hidden></p>
+    <div id="t-guard" class="guard-box" hidden aria-live="polite"></div>
     <div id="t-inst-wrap" hidden>
       <div class="two">
         <div><label for="t-inst">Pay in</label><select id="t-inst"><option value="1">Full, next due date</option><option value="3">3 months</option><option value="6">6 months</option><option value="9">9 months</option><option value="12">12 months</option><option value="24">24 months</option></select></div>
@@ -861,6 +866,27 @@
     <input id="po-extra" inputmode="decimal" placeholder="0" value="0">
     <div id="po-body"></div>
     <div class="sheet-foot"><button type="button" class="btn primary" data-close>Done</button></div>
+  </form>
+</dialog>
+
+<!-- Can I afford this? Simulator -->
+<dialog id="d-afford" aria-labelledby="af2-title">
+  <form class="sheet" method="dialog" id="af2-form" novalidate>
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-h"><h3 id="af2-title">Can I afford this?</h3><button type="button" class="x" data-close aria-label="Close"><span data-icon="x"></span></button></div>
+    <p class="hint" style="margin-top:0">Test a purchase before spending. See budget impact, bill buffer, work days, and 10-year opportunity cost.</p>
+    <label for="af2-name">What are you thinking of buying?</label>
+    <input id="af2-name" placeholder="e.g. Mechanical keyboard, concert ticket" autocomplete="off">
+    <div class="two">
+      <div><label for="af2-amt">Amount (₱)</label><input id="af2-amt" inputmode="decimal" placeholder="0.00"></div>
+      <div><label for="af2-freq">Frequency</label><select id="af2-freq"><option value="once">One-time</option><option value="monthly">Monthly recurring</option></select></div>
+    </div>
+    <div class="two">
+      <div><label for="af2-cat">Category</label><select id="af2-cat"></select></div>
+      <div><label for="af2-acct">Pay from</label><select id="af2-acct"></select></div>
+    </div>
+    <div id="af2-res" aria-live="polite" style="margin-top:var(--s-3)"></div>
+    <div class="sheet-foot"><button type="button" class="btn" id="af2-cool">Park for 48h</button><button type="button" class="btn primary" id="af2-buy">Log expense</button></div>
   </form>
 </dialog>
 

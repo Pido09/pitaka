@@ -612,6 +612,85 @@ const tests = {
     if (!server.state || server.state.__pitakaEnc) throw new Error("server state remained encrypted after turning off");
     if (!server.view || typeof server.view !== "object") throw new Error("server.view not restored after turning encryption off");
     if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "Money outlook tile, warnings hub, 30/60/90d forecast, and tone switcher work"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    await page.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem("pitaka-state-v1"));
+      const food = s.categories.find(c => c.name === "Food");
+      if (food) food.limit = 1000;
+      s.txns.push({id:"ov1", ts:9100, type:"expense", amount:1500, category:"Food", from:"gc", date:window.__pitaka.todayStr(), note:"Groceries"});
+      localStorage.setItem("pitaka-state-v1", JSON.stringify(s));
+    });
+    await page.reload(); await page.waitForTimeout(900);
+    const tileVisible = await page.isVisible('[data-tile="outlook"] .outlook-card');
+    if (!tileVisible) throw new Error("Money outlook tile missing on Home");
+    await page.click('[data-tile="outlook"] .outlook-card'); await page.waitForTimeout(350);
+    const hubOpen = await page.evaluate(() => document.querySelector("#d-insight")?.open);
+    if (!hubOpen) throw new Error("Outlook insight sheet failed to open");
+    const hubTxt1 = await page.textContent("#in-body");
+    if (!hubTxt1.includes("Active warnings") || !hubTxt1.includes("Food is over budget")) {
+      throw new Error(`Expected Food budget warning in Outlook hub: ${hubTxt1.slice(0, 300)}`);
+    }
+    await page.click('#in-body [data-olhz="60"]'); await page.waitForTimeout(200);
+    const txt60 = await page.textContent("#in-body");
+    if (!txt60.includes("+60d")) throw new Error("60d forecast toggle failed");
+    await page.click('#in-body [data-olhz="90"]'); await page.waitForTimeout(200);
+    const txt90 = await page.textContent("#in-body");
+    if (!txt90.includes("+90d")) throw new Error("90d forecast toggle failed");
+    await page.click('#in-body [data-tone="strict"]'); await page.waitForTimeout(250);
+    const toneAfter = (await lsState(page)).prefs.coachTone;
+    if (toneAfter !== "strict") throw new Error(`Expected coachTone strict, got ${toneAfter}`);
+    await page.keyboard.press("Escape"); await page.waitForTimeout(250);
+    await go(page, "plan"); await page.waitForTimeout(250);
+    await page.click('#pl-tabs [data-ptab="summary"]'); await page.waitForTimeout(350);
+    const sumVisible = await page.isVisible("#outlook-sum .outlook-card");
+    await ctx.close();
+    if (!sumVisible) throw new Error("Money outlook card missing in Summary");
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "expense guardrail warns live, parks 48h wishlist item, and Can I Afford simulator works"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    await page.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem("pitaka-state-v1"));
+      const food = s.categories.find(c => c.name === "Food");
+      if (food) food.limit = 500;
+      localStorage.setItem("pitaka-state-v1", JSON.stringify(s));
+    });
+    await page.reload(); await page.waitForTimeout(800);
+    await page.click("#fab"); await page.waitForTimeout(300);
+    await page.fill("#t-amt", "2500");
+    await page.fill("#t-note", "Fancy dinner");
+    await page.waitForTimeout(250);
+    const guardCls = await page.getAttribute("#t-guard", "class");
+    const guardVis = await page.isVisible("#t-guard");
+    if (!guardVis || !guardCls.includes("danger")) throw new Error(`Expected visible danger guardrail, got vis=${guardVis} cls=${guardCls}`);
+    await page.click("#t-cooloff"); await page.waitForTimeout(350);
+    const afterPark = (await lsState(page)).wishlist;
+    if (!Array.isArray(afterPark) || afterPark.length !== 1 || afterPark[0].name !== "Fancy dinner") {
+      throw new Error(`Expected 1 parked wishlist item, got ${JSON.stringify(afterPark)}`);
+    }
+    // Can I Afford simulator via drawer
+    await page.click("#menu-btn"); await page.waitForTimeout(250);
+    await page.click("#drawer [data-afford]"); await page.waitForTimeout(300);
+    await page.fill("#af2-name", "Keyboard");
+    await page.fill("#af2-amt", "3000");
+    await page.waitForTimeout(250);
+    const afTxt = await page.textContent("#af2-res");
+    if (!afTxt.includes("10y @ 7%")) throw new Error(`Simulator result missing 10y opp cost: ${afTxt}`);
+    await page.keyboard.press("Escape"); await page.waitForTimeout(250);
+    // Open Outlook and skip & save wishlist item
+    await page.click('[data-tile="outlook"] .outlook-card'); await page.waitForTimeout(350);
+    await page.click('#in-body [data-wish-skip]'); await page.waitForTimeout(300);
+    const afterSkip = await lsState(page);
+    const saved = await page.evaluate(() => window.__pitaka.wishlistSummary(window.__pitaka.state.wishlist).totalSaved);
+    await ctx.close();
+    if (afterSkip.wishlist[0].status !== "skipped" || saved !== 2500) {
+      throw new Error(`Wishlist skip failed: status=${afterSkip.wishlist[0]?.status} saved=${saved}`);
+    }
+    if (errors.length) throw new Error(errors.join(" | "));
   }
 };
 

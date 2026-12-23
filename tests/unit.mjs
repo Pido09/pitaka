@@ -262,4 +262,167 @@ const dec = await decryptState(env, "strong-passphrase-1");
 assert.deepEqual(dec, secretObj);
 await assert.rejects(() => decryptState(env, "wrong-passphrase-2"), /wrong_passphrase/);
 
-console.log("ALL Phase 1 + 2 + 3 + 4 unit tests PASSED!");
+// Phase 5: outlook.js financial responsibility, warnings & outlook tests
+import {
+  calcCashflowForecast, calcFinancialWarnings, calcHealthScore,
+  calcMultiScenarioOutlook, evaluatePurchaseImpact, wishlistSummary
+} from "../js/outlook.js";
+
+// 1. Cash-flow forecast with bills, income, run-out date, and bill-capped safePerDay
+const fcZero = calcCashflowForecast({
+  liquidCash: 10000,
+  dailySpendRate: 500,
+  upcomingEvents: [
+    { date: "2026-12-26", amount: -8000, label: "Rent" },
+    { date: "2026-12-30", amount: 20000, label: "Salary" }
+  ],
+  horizonDays: 30,
+  todayStr: "2026-12-23",
+  daysLeftInMonth: 9,
+  monthBudgetLeft: 9000
+});
+assert.equal(fcZero.upcomingBills30, 8000);
+assert.equal(fcZero.upcomingIncome30, 20000);
+assert.equal(fcZero.cashFreeAfterBills, 2000);
+assert.ok(fcZero.daysUntilZero !== null && fcZero.daysUntilZero <= 6, `expected daysUntilZero <= 6, got ${fcZero.daysUntilZero}`);
+assert.ok(fcZero.troughBalance < 0);
+assert.equal(fcZero.safePerDay, m2(2000 / 9), "safePerDay must be capped by cash left after 14d bills");
+
+const fcSafe = calcCashflowForecast({
+  liquidCash: 50000,
+  dailySpendRate: 400,
+  upcomingEvents: [{ date: "2027-01-05", amount: 30000 }],
+  horizonDays: 60,
+  todayStr: "2026-12-23",
+  daysLeftInMonth: 10,
+  monthBudgetLeft: 5000
+});
+assert.equal(fcSafe.daysUntilZero, null);
+assert.equal(fcSafe.safePerDay, 500);
+assert.equal(fcSafe.points.length, 61);
+
+// 2. Financial warnings + sorting + tone differences
+const warnCtx = {
+  tone: "direct",
+  dayOfMonth: 20,
+  daysInMonth: 30,
+  monthIncome: 20000,
+  expectedMonthIncome: 30000,
+  monthSpent: 25000,
+  projectedMonthSpend: 37500,
+  avgSpend: 25000,
+  forecast: fcZero,
+  runway: { liquid: 10000, months: 0.4, target6: 150000 },
+  budgets: { total: 20000, spent: 23000, hasOverall: true, cats: [{ c: { name: "Food" }, spent: 6000, limit: 5000 }] },
+  creditCards: [{ id: "cc1", name: "BPI Card", owed: 8000, limit: 10000, mrate: 3 }],
+  installmentsMonthly: 8000,
+  subsMonthly: 3000,
+  idleCash: 45000,
+  savingsCapExcess: [{ id: "s1", name: "Maya", excess: 20000, rate: 10, overRate: 3.5 }],
+  inflRate: 4.0
+};
+const wDirect = calcFinancialWarnings(warnCtx);
+const wStrict = calcFinancialWarnings({ ...warnCtx, tone: "strict", monthIncome: 40000, monthSpent: 20000, creditCards: [{ id: "cc1", name: "BPI Card", owed: 2700, limit: 10000, mrate: 3 }] });
+const wCalm = calcFinancialWarnings({ ...warnCtx, tone: "calm" });
+assert.ok(wDirect.some(w => w.id === "cash_crunch" && w.severity === "critical"));
+assert.ok(wDirect.some(w => w.id === "deficit_burn" && w.severity === "critical"));
+assert.ok(wDirect.some(w => w.id === "budget_blowout_total"));
+assert.ok(wDirect.some(w => w.id === "budget_blowout_Food"));
+assert.ok(wDirect.some(w => w.id === "credit_util_cc1" && w.severity === "critical"));
+assert.ok(wDirect.some(w => w.id === "installment_load"));
+assert.ok(wDirect.some(w => w.id === "low_runway"));
+assert.ok(wDirect.some(w => w.id === "sub_creep"));
+assert.ok(wDirect.some(w => w.id === "idle_cash_drag"));
+assert.equal(wDirect.length, 10, "warnings capped at 10");
+const sevRank = { critical: 0, warn: 1, info: 2 };
+for (let i = 1; i < wDirect.length; i++) {
+  assert.ok(sevRank[wDirect[i - 1].severity] <= sevRank[wDirect[i].severity], "warnings must be sorted by severity");
+}
+assert.ok(wStrict.some(w => w.id === "credit_util_cc1"), "strict tone should warn above 25% credit utilization");
+assert.notEqual(wDirect.find(w => w.id === "cash_crunch").title, wCalm.find(w => w.id === "cash_crunch").title);
+
+// 3. Health score (5 pillars, A vs F, streak)
+const hGood = calcHealthScore({
+  dayOfMonth: 20, daysInMonth: 30,
+  expectedMonthIncome: 50000, projectedMonthSpend: 25000,
+  runway: { months: 8 },
+  creditCards: [{ owed: 1000, limit: 50000 }],
+  installmentsMonthly: 0,
+  budgets: { total: 30000, spent: 15000 },
+  realReturnPct: 4.5,
+  noSpendDays: 10, noSpendStreak: 3
+});
+assert.equal(hGood.pillars.length, 5);
+assert.equal(hGood.grade, "A");
+assert.equal(hGood.noSpendStreak, 3);
+
+const hBad = calcHealthScore({
+  dayOfMonth: 20, daysInMonth: 30,
+  expectedMonthIncome: 20000, projectedMonthSpend: 35000,
+  runway: { months: 0.2 },
+  creditCards: [{ owed: 9500, limit: 10000 }],
+  installmentsMonthly: 10000,
+  budgets: { total: 15000, spent: 25000 },
+  realReturnPct: -4
+});
+assert.equal(hBad.grade, "F");
+assert.ok(hBad.score < 20);
+
+// 4. Multi-scenario outlook
+const sc = calcMultiScenarioOutlook({
+  netWorthNow: 80000,
+  monthlyIncome: 50000,
+  monthlySpend: 35000,
+  discretionarySpend: 15000,
+  planSavings: 10000,
+  blendedRatePct: 5
+});
+assert.ok(sc.aggressive.nw5y > sc.disciplined.nw5y);
+assert.ok(sc.disciplined.nw5y > sc.current.nw5y);
+assert.ok(sc.diff1y > 0 && sc.diff5y > 0);
+assert.equal(sc.nextMilestone, 100000);
+assert.ok(sc.disciplined.milestoneMonths > 0);
+
+// 5. Purchase impact evaluator
+const impSafe = evaluatePurchaseImpact({ amount: 150, category: "Food" }, {
+  expectedMonthIncome: 40000, monthSpent: 10000, liquidCash: 50000,
+  upcomingBills14: 5000, dailySpendRate: 500, daysLeftInMonth: 10,
+  budgets: { total: 20000, spent: 5000, cats: [{ c: { name: "Food" }, spent: 1000, limit: 5000 }] }
+});
+assert.equal(impSafe.verdict, "safe");
+assert.equal(impSafe.oppYears, 10);
+
+const impBlow = evaluatePurchaseImpact({ amount: 2500, category: "Food", tone: "strict" }, {
+  expectedMonthIncome: 40000, monthSpent: 10000, liquidCash: 50000,
+  upcomingBills14: 5000, dailySpendRate: 500, daysLeftInMonth: 10,
+  budgets: { total: 20000, spent: 5000, cats: [{ c: { name: "Food" }, spent: 3000, limit: 5000 }] }
+});
+assert.equal(impBlow.verdict, "danger");
+assert.ok(impBlow.budgetAfter.overBy === 500);
+
+const impCard = evaluatePurchaseImpact({ amount: 5000, category: "Shopping", accountId: "cc1", isMonthly: true }, {
+  expectedMonthIncome: 44000, monthSpent: 10000, liquidCash: 50000,
+  upcomingBills14: 0, dailySpendRate: 500, daysLeftInMonth: 10,
+  creditCards: [{ id: "cc1", name: "Card", owed: 4000, limit: 10000, mrate: 3 }]
+});
+assert.equal(impCard.verdict, "danger");
+assert.equal(impCard.oppYears, 5);
+assert.equal(impCard.workDays, 2.5);
+assert.ok(impCard.opportunityCost > 5000 * 60, "5y compounded opportunity cost should beat raw contributions");
+
+// 6. Cooling-off wishlist summary
+const nowMs = Date.now();
+const ws = wishlistSummary([
+  { id: "1", amount: 1200, status: "waiting", unlockAt: nowMs + 10000 },
+  { id: "2", amount: 800, status: "waiting", unlockAt: nowMs - 10000 },
+  { id: "3", amount: 2500, status: "skipped" },
+  { id: "4", amount: 500, status: "skipped" },
+  { id: "5", amount: 3000, status: "bought" }
+], nowMs);
+assert.equal(ws.waiting.length, 1);
+assert.equal(ws.ready.length, 1);
+assert.equal(ws.skippedCount, 2);
+assert.equal(ws.boughtCount, 1);
+assert.equal(ws.totalSaved, 3000);
+
+console.log("ALL Phase 1 + 2 + 3 + 4 + 5 unit tests PASSED!");
