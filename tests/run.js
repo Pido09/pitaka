@@ -487,6 +487,7 @@ const tests = {
     await page.click('#t-seg [data-type="transfer"]');
     await page.fill("#t-amt", String(100 * check.fx));
     await page.click('#t-from-wrap .apick [data-id="gc"]');
+    if (await page.isVisible('#t-to-wrap .apick [data-more]')) { await page.click('#t-to-wrap .apick [data-more]'); await page.waitForTimeout(150); }
     await page.click(`#t-to-wrap .apick [data-id="${check.id}"]`);
     await page.click('#txn-form button[type=submit]'); await page.waitForTimeout(450);
     const afterNative = await page.evaluate(id => window.__pitaka.compute().res[id].nativeValue, check.id);
