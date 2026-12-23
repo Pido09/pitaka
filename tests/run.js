@@ -457,6 +457,96 @@ const tests = {
     await ctx.close();
     if (afterUndo.length !== baseCount) throw new Error(`CSV import undo failed: ${afterUndo.length} != ${baseCount}`);
     if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "USD account converts to PHP net worth, hides as $ ••••, and supports cross-currency transfer"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    await go(page, "accounts"); await page.waitForTimeout(300);
+    await page.click("#add-acct"); await page.waitForTimeout(300);
+    await page.selectOption("#a-kind", "cash");
+    await page.fill("#a-name", "Wise USD");
+    await page.selectOption("#a-cur", "USD");
+    await page.fill("#a-open", "100");
+    await page.click("#a-save"); await page.waitForTimeout(450);
+    const check = await page.evaluate(() => {
+      const p = window.__pitaka;
+      const fx = Number(p.state.prefs.usdphp) || 58;
+      const u = p.state.accounts.find(a => a.name === "Wise USD");
+      const r = u && p.compute().res[u.id];
+      return { id: u?.id, fx, native: r?.nativeValue, php: r?.value, cardText: u ? document.querySelector(`.wcard[data-open="${u.id}"]`)?.textContent : "" };
+    });
+    if (!check.id || Math.abs(check.native - 100) > 0.01) throw new Error(`bad USD native balance: ${JSON.stringify(check)}`);
+    if (Math.abs(check.php - 100 * check.fx) > 0.5) throw new Error(`bad USD->PHP conversion: ${JSON.stringify(check)}`);
+    if (!check.cardText.includes("$100")) throw new Error(`USD card missing $100: ${check.cardText}`);
+    await page.click("#eye-btn"); await page.waitForTimeout(250);
+    const hiddenTxt = await page.textContent(`.wcard[data-open="${check.id}"] .wc-amt`);
+    if (hiddenTxt.trim() !== "$ ••••") throw new Error(`expected $ •••• when hidden, got ${hiddenTxt}`);
+    await page.click("#eye-btn"); await page.waitForTimeout(250);
+    // Cross-currency PHP -> USD transfer
+    await page.click("#fab"); await page.waitForTimeout(300);
+    await page.click('#t-seg [data-type="transfer"]');
+    await page.fill("#t-amt", String(100 * check.fx));
+    await page.click('#t-from-wrap .apick [data-id="gc"]');
+    await page.click(`#t-to-wrap .apick [data-id="${check.id}"]`);
+    await page.click('#txn-form button[type=submit]'); await page.waitForTimeout(450);
+    const afterNative = await page.evaluate(id => window.__pitaka.compute().res[id].nativeValue, check.id);
+    await ctx.close();
+    if (Math.abs(afterNative - 200) > 0.5) throw new Error(`cross-currency transfer failed: native=${afterNative}`);
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "dividend trade adds realized cash without changing units and writes priceHistory snapshot"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    await go(page, "accounts"); await page.click('.wcard[data-open="cp"]'); await page.waitForTimeout(350);
+    await page.click('dialog[open] [data-trade="cp"]'); await page.waitForTimeout(300);
+    await page.fill("#tr-sym", "BTC");
+    await page.fill("#tr-units", "0.01");
+    await page.fill("#tr-price", "5000000");
+    await page.click("#tr-save"); await page.waitForTimeout(400);
+    await page.click('dialog[open] [data-trade="cp"]'); await page.waitForTimeout(300);
+    await page.click('#tr-seg [data-side="dividend"]'); await page.waitForTimeout(200);
+    await page.fill("#tr-price", "1000");
+    await page.click("#tr-save"); await page.waitForTimeout(400);
+    const check = await page.evaluate(() => {
+      const p = window.__pitaka, r = p.compute().res.cp;
+      return { units: r.holdings?.[0]?.units, dividends: r.dividends, realized: r.realized, snap: p.state.priceHistory?.[p.todayStr()]?.cp };
+    });
+    await ctx.close();
+    if (Math.abs(check.units - 0.01) > 1e-8) throw new Error(`dividend changed units: ${JSON.stringify(check)}`);
+    if (check.dividends !== 1000 || !(check.realized >= 1000)) throw new Error(`dividend missing from realized: ${JSON.stringify(check)}`);
+    if (!(check.snap > 0)) throw new Error(`priceHistory snapshot missing: ${JSON.stringify(check)}`);
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "promo alert, emergency runway, and debt payoff planner render cleanly"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    await page.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem("pitaka-state-v1"));
+      const mb = s.accounts.find(a => a.id === "mb");
+      mb.promoMode = "date"; mb.promoDate = window.__pitaka.todayStr(); mb.promoBase = 3.5;
+      s.txns.push({id:"debt1", ts:8888, type:"expense", amount:15000, category:"Shopping", from:"ub", date:window.__pitaka.todayStr(), note:"Card charge"});
+      localStorage.setItem("pitaka-state-v1", JSON.stringify(s));
+    });
+    await page.reload(); await page.waitForTimeout(900);
+    const homeTxt = await page.textContent("#v-home");
+    if (!homeTxt.includes("promo ends today")) throw new Error("promo alert missing on Home");
+    await go(page, "plan"); await page.waitForTimeout(300);
+    await page.click('#pl-tabs [data-ptab="goals"]'); await page.waitForTimeout(350);
+    const goalsRunway = await page.isVisible("#pl-body .runway-card");
+    if (!goalsRunway) throw new Error("Emergency runway card missing in Plan -> Goals");
+    await page.click('#pl-body [data-payoff]'); await page.waitForTimeout(350);
+    const poOpen = await page.evaluate(() => document.querySelector("#d-payoff")?.open);
+    const cardsCnt = await page.locator("#po-body .po-card").count();
+    if (!poOpen || cardsCnt !== 2) throw new Error(`payoff dialog bad state: open=${poOpen} cards=${cardsCnt}`);
+    await page.fill("#po-extra", "5000"); await page.waitForTimeout(250);
+    const poTxt = await page.textContent("#po-body");
+    await page.keyboard.press("Escape"); await page.waitForTimeout(250);
+    await page.click('#pl-tabs [data-ptab="summary"]'); await page.waitForTimeout(350);
+    const sumRunway = await page.isVisible("#runway-sum .runway-card");
+    await ctx.close();
+    if (!poTxt.includes("Avalanche") || !poTxt.includes("Snowball")) throw new Error("payoff comparison missing");
+    if (!sumRunway) throw new Error("Emergency runway card missing in Summary");
+    if (errors.length) throw new Error(errors.join(" | "));
   }
 };
 

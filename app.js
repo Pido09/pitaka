@@ -8,6 +8,10 @@ import { uiConfirm, uiPrompt } from "./js/modals.js";
 import { transactionsToCsv, parseCsvText, detectBankPreset, mapCsvRows } from "./js/csv.js";
 import { consumeSharedReceipt } from "./js/share.js";
 import { calcEqualShare, validateCategorySplit, buildCategorySplitTxns, buildKkbSplitTxns } from "./js/splits.js";
+import {
+  acctCurrency, toPhp, calcPromoAlerts, recordPriceSnapshot,
+  historicalInvestDelta, calcEmergencyRunway, calcDebtPayoff
+} from "./js/finance.js";
 
 (() => {
 "use strict";
@@ -86,6 +90,8 @@ const hydrateIcons = root => (root||document).querySelectorAll("[data-icon]").fo
 /* ---------- formatting ---------- */
 const peso = (n, d=2) => formatMoney(n, d, !!(typeof state!=="undefined" && state?.prefs?.hide), "₱");
 const pesoShort = n => peso(n, Math.abs(n) >= 1000 ? 0 : 2);
+const moneyFor = (a, n, d=2) => formatMoney(n, d, !!(typeof state!=="undefined" && state?.prefs?.hide), acctCurrency(a)==="USD" ? "$" : "₱");
+const moneyShortFor = (a, n) => moneyFor(a, n, Math.abs(n) >= 1000 ? 0 : 2);
 const COLORS = ["#0B5D45","#9E6304","#2F6FD1","#B3412B","#7A4FD1","#0F6D7D","#8A6D3B","#C2417B","#4F7A28","#B04816"];
 
 /* ---------- domain ---------- */
@@ -199,7 +205,7 @@ function walletCard(a, art){
   const brandTop = logoOf(a) ? `<img class="wc-logo" src="${esc(logoOf(a))}" alt="">` : L.mark ? `<span class="wc-mark">${esc(L.mark)}</span>` : `<span class="wc-ic">${icon(KIND[a.kind].icon)}</span>`;
   const showName = !L.mark || !!logoOf(a) || a.name.trim().toLowerCase() !== L.mark.toLowerCase();
   const deco = (L.mark || a.name || "?").trim().charAt(0).toUpperCase();
-  const amt = debt ? d.text.replace("−","") : pesoShort(calc.res[a.id].value);
+  const amt = debt ? d.text.replace("−","") : moneyShortFor(a, acctCurrency(a)==="USD" ? (calc.res[a.id].nativeValue ?? calc.res[a.id].value) : calc.res[a.id].value);
   const sub = cardSub(a);
   const pic = style === "photo" || style === "bank";
   return `<button class="wcard st-${style}${pic?" has-art":""}${debt?" is-debt":""}" data-open="${a.id}" style="${lookVars(L)}" aria-label="${esc(a.name)}, ${debt?"you owe":"balance"} ${esc(amt)}">${bg}
@@ -271,6 +277,7 @@ function migrate(s){
   }
   if (!s.name) s.name = "Piolo";
   if (!s.holdings) s.holdings = []; if (!s.trades) s.trades = [];
+  if (!s.priceHistory || typeof s.priceHistory !== "object") s.priceHistory = {};
   s.accounts.forEach(a => { if (a.name==="GoTrade (VOO)") a.name = "GoTrade"; if (a.name==="Coins.ph (BTC)") a.name = "Coins.ph"; });
   s.prefs = Object.assign({theme:"system", accent:"green", size:"default", hide:false, quips:false, handle:true, startTab:"home", defaultAcct:"", emoji:"👛"}, s.prefs||{});
   if (s.dashboard && !s.dashboard.some(d=>d.id==="bigbuys")){ const i = s.dashboard.findIndex(d=>d.id==="recent"); const on = i>=0 ? s.dashboard[i].on : true; if (i>=0) s.dashboard[i] = {id:"bigbuys", on}; else s.dashboard.push({id:"bigbuys", on}); s.dashboard.push({id:"recent", on:false}); }
@@ -484,6 +491,7 @@ async function autoPrices(){
     }
     sync.lastPrice = todayStr(); saveSync();
     if (n || fxChanged){
+      calc = compute(); recordPriceSnapshot(state, calc, todayStr());
       save(); render();
       toast(n ? `Prices updated for ${n} holding${n>1?"s":""}` : "USD/PHP rate updated");
     }
@@ -529,8 +537,11 @@ function dayInterest(a, bal, ds, firstDate){
 function compute(){
   clearMonthCache();
   const today = todayStr(), accts = state.accounts;
-  const res = {}; accts.forEach(a => res[a.id] = {bal:0, lc:0, ib:0, pending:0, paid:0, today:0, month:0, all:0, value:0, invested:0, first:null});
-  // ledger kept in whole centavos (lc); only interest (ib) is fractional
+  const fxGlobal = fxNow();
+  const curMap = new Map(accts.map(a => [a.id, acctCurrency(a)]));
+  const fxOf = id => curMap.get(id) === "USD" ? fxGlobal : 1;
+  const res = {}; accts.forEach(a => res[a.id] = {bal:0, lc:0, ib:0, pending:0, paid:0, today:0, month:0, all:0, nativeValue:0, value:0, invested:0, first:null});
+  // ledger kept in whole centavos (lc) in native currency; only interest (ib) is fractional
   const L = (id, sign, c) => { const r = res[id]; if (!r) return; r.lc += sign*c; r.bal = r.lc/100 + r.ib; };
   const cr = (r, x) => { r.ib += x; r.bal = r.lc/100 + r.ib; };
   const byDate = {}; let start = today;
@@ -549,20 +560,31 @@ function compute(){
     const postAdj = [], openingToday = new Set();
     for (const t of (byDate[ds]||[])){
       const c = Math.round((Number(t.amount)||0)*100), amt = c/100;
-      if (t.type === "income") { L(t.to, 1, c); if (res[t.to]) res[t.to].invested += amt; }
-      else if (t.type === "expense") L(t.from, -1, c);
-      else if (t.type === "transfer"){ L(t.from, -1, c); if (res[t.from]) res[t.from].invested -= amt; L(t.to, 1, c); if (res[t.to]) res[t.to].invested += amt; }
-      else if (t.type === "adjust") {
-        if (t.opening) { L(t.to, 1, c); if (res[t.to]) res[t.to].invested += amt; if (ds === today) openingToday.add(t.to); }
-        else postAdj.push([t, c]);
+      if (t.type === "income") {
+        L(t.to, 1, c);
+        if (res[t.to]) res[t.to].invested += amt * (curMap.get(t.to)==="USD" && Number(t.fx)>0 ? Number(t.fx) : fxOf(t.to));
+      } else if (t.type === "expense") L(t.from, -1, c);
+      else if (t.type === "transfer"){
+        const cFrom = curMap.get(t.from) || "PHP", cTo = curMap.get(t.to) || "PHP";
+        let cToAmt = c;
+        const txFx = Number(t.fx) > 0 ? Number(t.fx) : fxGlobal;
+        if (cFrom !== cTo) cToAmt = cFrom === "PHP" ? Math.round(c / txFx) : Math.round(c * txFx);
+        L(t.from, -1, c); if (res[t.from]) res[t.from].invested -= amt * (cFrom==="USD" ? txFx : 1);
+        L(t.to, 1, cToAmt); if (res[t.to]) res[t.to].invested += (cToAmt/100) * (cTo==="USD" ? txFx : 1);
+      } else if (t.type === "adjust") {
+        if (t.opening) {
+          L(t.to, 1, c);
+          if (res[t.to]) res[t.to].invested += amt * (curMap.get(t.to)==="USD" && Number(t.fx)>0 ? Number(t.fx) : fxOf(t.to));
+          if (ds === today) openingToday.add(t.to);
+        } else postAdj.push([t, c]);
       }
     }
     let total = 0;
     for (const a of accts){
-      const r = res[a.id];
+      const r = res[a.id], fxA = fxOf(a.id);
       const i = earns(a) ? dayInterest(a, r.bal, ds, r.first) : 0;
       if (openingToday.has(a.id)) {
-        r.today = i;
+        r.today = i * fxA;
       } else {
         if (a.kind === "savings" && a.credit !== "monthly") cr(r, i); else if (i) r.pending += i;
         if (a.kind === "savings" && a.credit === "monthly" && Number(ds.slice(8)) === new Date(Number(ds.slice(0,4)), Number(ds.slice(5,7)), 0).getDate()){ cr(r, r.pending); r.pending = 0; }
@@ -574,32 +596,44 @@ function compute(){
           }
         }
         if (a.kind === "td"){ const m = tdMaturity(a); if (m && ds === m){ cr(r, r.pending); r.pending = 0; } }
-        r.all += i; if (ds === today) r.today = i; if (ds.slice(0,7) === monthKey) r.month += i;
+        r.all += i * fxA; if (ds === today) r.today = i * fxA; if (ds.slice(0,7) === monthKey) r.month += i * fxA;
       }
-      r.value = r.bal + r.pending; total += r.value;
+      r.nativeValue = r.bal + r.pending;
+      r.value = r.nativeValue * fxA;
+      total += r.value;
     }
     if (postAdj.length){
       total = 0;
       for (const [t, c] of postAdj) L(t.to, 1, c);
       for (const a of accts){
-        const r = res[a.id];
-        r.value = r.bal + r.pending;
-        if (ds === today) r.today = earns(a) ? dayInterest(a, r.bal, ds, r.first) : 0;
+        const r = res[a.id], fxA = fxOf(a.id);
+        r.nativeValue = r.bal + r.pending;
+        r.value = r.nativeValue * fxA;
+        if (ds === today) r.today = earns(a) ? dayInterest(a, r.bal, ds, r.first) * fxA : 0;
         total += r.value;
       }
     }
-    if (ds >= histFrom) history.push([ds,total]);
+    if (ds >= histFrom) {
+      let histTotal = total;
+      if (ds < today && state.priceHistory) {
+        for (const a of accts) {
+          if (a.kind === "invest") histTotal += historicalInvestDelta(state, a.id, ds, res[a.id].value);
+        }
+      }
+      history.push([ds, histTotal]);
+    }
     d.setDate(d.getDate()+1);
   }
   // Investments tracked by units: value = cash left in the account + units x latest price
   for (const a of accts){
     if (a.kind!=="invest") continue;
     const h = holdingsCalc(a.id); if (!h.any) continue;
-    const r = res[a.id], rawCash = r.bal - h.cashOut + h.cashIn;
+    const fxA = fxOf(a.id);
+    const r = res[a.id], rawCash = r.bal * fxA - h.cashOut + h.cashIn;
     const cashForVal = Math.max(0, rawCash), value = cashForVal + h.market;
     const invested = rawCash < 0 ? r.invested + Math.min(-rawCash, h.cashOut) : r.invested;
     if (history.length) history[history.length-1][1] += value - r.value;
-    Object.assign(r, {cash:rawCash, market:h.market, costOpen:h.costOpen, unreal:h.market-h.costOpen, realized:h.realized, fees:h.fees, holdings:h.rows, value, invested});
+    Object.assign(r, {cash:rawCash, market:h.market, costOpen:h.costOpen, unreal:h.market-h.costOpen, realized:h.realized, fees:h.fees, dividends:h.dividends||0, holdings:h.rows, nativeValue: fxA!==1 ? value/fxA : value, value, invested});
   }
   return {res, history};
 }
@@ -637,19 +671,22 @@ function dueNow(a){
 /* ---------- labels ---------- */
 function subLabel(a){
   const k = KIND[a.kind].label;
-  if (a.kind==="savings") return `${+a.rate}%${a.cap?` up to ${pesoShort(a.cap)}`:""}${a.taxed===false?", tax-free":""}${a.credit==="monthly"?", added monthly":", added daily"}`;
+  const usdSuffix = acctCurrency(a)==="USD" ? ` · ≈ ${peso(calc?.res?.[a.id]?.value || 0)}` : "";
+  if (a.kind==="savings") return `${+a.rate}%${a.cap?` up to ${pesoShort(a.cap)}`:""}${a.taxed===false?", tax-free":""}${a.credit==="monthly"?", added monthly":", added daily"}${usdSuffix}`;
   if (a.kind==="mp2") return `${+a.rate}% tax-free, ${a.payout==="annual"?"paid out yearly":"compounded"}`;
-  if (a.kind==="td"){ const m = tdMaturity(a); return `${+a.rate}%${m?`, matures ${fmtDate(m)}`:""}`; }
-  if (a.kind==="invest") return a.platform && a.platform.trim().toLowerCase() !== a.name.trim().toLowerCase() ? a.platform : k;
-  if (a.kind==="cash"||a.kind==="wallet") return "No interest";
+  if (a.kind==="td"){ const m = tdMaturity(a); return `${+a.rate}%${m?`, matures ${fmtDate(m)}`:""}${usdSuffix}`; }
+  if (a.kind==="invest") return (a.platform && a.platform.trim().toLowerCase() !== a.name.trim().toLowerCase() ? a.platform : k) + usdSuffix;
+  if (a.kind==="cash"||a.kind==="wallet") return (acctCurrency(a)==="USD" ? "USD account" : "No interest") + usdSuffix;
   if (isCredit(a)){ const nd = nextDueDay(a.dueDay), o = owedOn(a.id); return o>0 && nd ? `${peso(dueNow(a))} due ${fmtDate(nd)}` : `${k}${a.dueDay?`, due every ${ord(a.dueDay)}`:""}`; }
   if (a.kind==="lent") return `${a.person?`${a.person} owes you`:"Owed to you"}${a.dueDate?`, by ${fmtDate(a.dueDate)}`:""}`;
   if (a.kind==="borrowed") return `${a.person?`You owe ${a.person}`:"You owe"}${a.dueDate?`, by ${fmtDate(a.dueDate)}`:""}`;
   return k;
 }
 function displayAmount(a){
-  const v = calc.res[a.id].value;
+  const r = calc.res[a.id];
+  const v = r.value;
   if (isDebt(a)) { const o = Math.max(0,-v); return {text: o>0 ? peso(-o) : peso(0), cls: o>0?"neg":""}; }
+  if (acctCurrency(a)==="USD") return {text: moneyFor(a, r.nativeValue ?? v), cls: ""};
   return {text: peso(v), cls: ""};
 }
 function acctRow(a, opts={}){
@@ -674,7 +711,7 @@ function monthExpenses(mk, uptoDay){
   if (hit) return hit;
   const by = {}; let total = 0;
   for (const t of state.txns){ if (t.type!=="expense" || t.date.slice(0,7)!==mk) continue; if (uptoDay && Number(t.date.slice(8))>uptoDay) continue;
-    const c = t.category||"Other"; by[c] = (by[c]||0)+Number(t.amount); total += Number(t.amount); }
+    const c = t.category||"Other", amt = txnPhpAmt(t); by[c] = (by[c]||0)+amt; total += amt; }
   const out = {by, total};
   _mExpCache.set(key, out);
   return out;
@@ -877,6 +914,9 @@ function alertsHtml(){
       const m = mp2Maturity(a, calc.res[a.id].first); if (m){ const n = daysUntil(m); if (n>=0 && n<=30) out.push([n, `<div class="alert"><div class="body"><div class="t">${esc(a.name)} matures ${whenText(n)}</div><div class="s">Claim it through Virtual Pag-IBIG or a branch.</div></div></div>`]); }
     }
   }
+  for (const pa of calcPromoAlerts(state.accounts, todayStr())){
+    out.push([pa.daysLeft, `<div class="alert${pa.severity==="late"?" late":""}"><div class="body"><div class="t">${esc(pa.title)}</div><div class="s">${esc(pa.detail)}</div></div><button class="btn sm" data-edit="${pa.account.id}">Update rate</button></div>`]);
+  }
   return out.sort((x,y)=>x[0]-y[0]).map(x=>x[1]).join("");
 }
 function txInfo(t){
@@ -894,10 +934,12 @@ function txInfo(t){
 }
 function txRow(t, withDate){
   const i = txInfo(t);
+  const srcAcct = acctById(t.type==="income" || t.type==="adjust" ? t.to : t.from);
+  const amtTxt = moneyFor(srcAcct, Math.abs(Number(t.amount)));
   const inst = t.inst && t.inst.n>1 ? `<span class="tag">${t.inst.n} mo</span>` : "";
   return `<div class="swipe" data-swipe="${t.id}"><button class="swipe-del" data-swdel="${t.id}" tabindex="-1">${icon("x")}Delete</button><button class="row" data-tx="${t.id}"><span class="avatar" style="--c:${i.c}">${icon(i.ic)}</span>
     <span class="body"><span class="t" style="display:block">${esc(i.title)}${inst}</span><span class="s" style="display:block">${withDate?esc(fmtDate(t.date))+" · ":""}${esc(t.note||i.sub||"")}</span></span>
-    <span class="end"><span class="amt ${i.cls}">${i.sign}${esc(peso(Math.abs(Number(t.amount))))}</span></span><span class="chev" aria-hidden="true">${icon("chevron")}</span></button></div>`;
+    <span class="end"><span class="amt ${i.cls}">${i.sign}${esc(amtTxt)}</span></span><span class="chev" aria-hidden="true">${icon("chevron")}</span></button></div>`;
 }
 function renderAccounts(){
   if (!state.accounts.length){ $("#acct-list").innerHTML = `<div class="empty">No accounts yet.</div>`; return; }
@@ -951,15 +993,66 @@ $("#f-q").oninput = () => { clearTimeout(fQTimer); fQTimer = setTimeout(() => re
 
 /* ---------- summary ---------- */
 let sumMonth = todayStr().slice(0,7);
+function txnPhpAmt(t){
+  const a = acctById(t.type==="income" || t.type==="adjust" ? t.to : t.from);
+  const cur = acctCurrency(a);
+  return cur === "USD" ? toPhp(t.amount, "USD", Number(t.fx) > 0 ? t.fx : fxNow()) : (Number(t.amount) || 0);
+}
 function monthTotals(mk){
   const hit = _mTotCache.get(mk);
   if (hit) return hit;
   let inc=0, exp=0;
-  for (const t of state.txns){ if (t.date.slice(0,7)!==mk) continue; if (t.type==="income") inc+=Number(t.amount); else if (t.type==="expense") exp+=Number(t.amount); }
+  for (const t of state.txns){ if (t.date.slice(0,7)!==mk) continue; if (t.type==="income") inc+=txnPhpAmt(t); else if (t.type==="expense") exp+=txnPhpAmt(t); }
   const out = {inc, exp};
   _mTotCache.set(mk, out);
   return out;
 }
+function avgMonthlySpend(){
+  const mk = todayStr().slice(0,7);
+  const ms = [1,2,3].map(i=>shiftMonth(mk,-i)).map(monthTotals).filter(t=>t.exp>0);
+  if (ms.length) return ms.reduce((s,t)=>s+t.exp,0)/ms.length;
+  return monthTotals(mk).exp;
+}
+function runwayCardHtml(){
+  const rw = calcEmergencyRunway(state, calc, avgMonthlySpend());
+  const labels = {nodata:"Add spending", critical:"Critical (<1 mo)", building:"Building (1–3 mo)", solid:"Solid (3–6 mo)", strong:"Strong (6+ mo)"};
+  const pct = rw.target6 > 0 ? Math.min(100, (rw.liquid / rw.target6) * 100) : 0;
+  const big = rw.months == null ? "—" : `${rw.months.toFixed(1)} mo`;
+  const sub = rw.months == null
+    ? `Liquid cash: ${pesoShort(rw.liquid)}. Record a month of spending to calculate runway.`
+    : `${pesoShort(rw.liquid)} liquid ÷ ${pesoShort(rw.avgMonthlySpend)}/mo avg · 6-mo target ${pesoShort(rw.target6)}`;
+  return `<div class="runway-card"><div class="runway-top"><div class="runway-big">${esc(big)}</div><span class="runway-badge ${rw.status}">${esc(labels[rw.status]||"")}</span></div>
+    <div class="bar" style="height:8px;margin:10px 0 8px"><i style="width:${pct.toFixed(1)}%;background:${rw.status==="critical"?"var(--neg)":rw.status==="building"?"var(--interest)":"var(--brand)"}"></i></div>
+    <div class="s" style="font-size:.82rem;color:var(--text-2)">${esc(sub)}</div></div>`;
+}
+function activeDebtsList(){
+  return state.accounts
+    .filter(a => (isCredit(a) || a.kind === "borrowed") && owedOn(a.id) > 0.005)
+    .map(a => ({ id: a.id, name: a.name, balance: owedOn(a.id), mrate: Number(a.kind==="borrowed" ? a.lrate : a.mrate) || 0 }));
+}
+function renderPayoff(){
+  const body = $("#po-body"); if (!body) return;
+  const debts = activeDebtsList();
+  if (!debts.length){ body.innerHTML = `<div class="empty">No active debts right now.</div>`; return; }
+  const extra = Math.max(0, num($("#po-extra")?.value) || 0);
+  const res = calcDebtPayoff(debts, extra);
+  const av = res.avalanche, sn = res.snowball;
+  const avWin = !av.stalled && (av.totalInterest < sn.totalInterest || (av.totalInterest === sn.totalInterest && av.months <= sn.months));
+  const fmtCard = (title, s, win, desc) => `<div class="po-card${win?" po-win":""}">
+    <h4><span>${title}</span>${win?`<span class="tag">Saves most</span>`:""}</h4>
+    <div class="po-big">${s.stalled ? "360+ mo" : `${s.months} mo`}</div>
+    <div class="po-meta">${s.stalled ? "Payments don’t beat interest. Increase extra monthly." : `Total interest: ${esc(peso(s.totalInterest))}<br>Total paid: ${esc(peso(s.totalPaid))}`}</div>
+    <div class="po-meta" style="margin-top:4px">${desc}</div>
+    ${s.order.length ? `<ol class="po-order">${s.order.slice(0,5).map(o => `<li>${esc(o.name)} (mo ${o.month})</li>`).join("")}</ol>` : ""}
+  </div>`;
+  const saveNote = res.interestSaved > 0.5
+    ? `<p class="hint" style="margin-top:var(--s-3)">Avalanche saves <b>${esc(peso(res.interestSaved))}</b> in interest${res.monthsSaved>0?` and finishes ${res.monthsSaved} month${res.monthsSaved===1?"":"s"} sooner`:""}.</p>`
+    : `<p class="hint" style="margin-top:var(--s-3)">Both strategies finish with about the same interest on these balances.</p>`;
+  body.innerHTML = `<div class="po-grid">${fmtCard("Avalanche", av, avWin, "Highest monthly rate first")}${fmtCard("Snowball", sn, !avWin && !sn.stalled, "Smallest balance first")}</div>${saveNote}`;
+}
+function openPayoff(){ renderPayoff(); openSheet($("#d-payoff"), true); }
+$("#po-extra")?.addEventListener("input", renderPayoff);
+document.addEventListener("click", e => { if (e.target.closest("[data-payoff]")) openPayoff(); });
 function shiftMonth(mk, d){ const [y,m]=mk.split("-").map(Number); const x=new Date(y,m-1+d,1); return x.getFullYear()+"-"+pad(x.getMonth()+1); }
 function monthName(mk, long=true){ const [y,m]=mk.split("-").map(Number); return new Date(y,m-1,1).toLocaleDateString("en-PH",long?{month:"long",year:"numeric"}:{month:"short"}); }
 const barRow = (t, amt, frac, color, sub) => `<div class="bar-row"><div class="top"><div><div class="t">${esc(t)}</div>${sub?`<div class="s">${esc(sub)}</div>`:""}</div><div class="amt">${amt}</div></div><div class="bar"><i style="width:${Math.max(0,Math.min(100,frac*100))}%;${color?`background:${color}`:""}"></i></div></div>`;
@@ -996,9 +1089,11 @@ function renderSummary(){
   $("#balsheet").innerHTML = `<div class="kpis" style="margin-bottom:var(--s-3)"><div class="kpi"><div class="k">You own</div><div class="v pos">${esc(pesoShort(assets))}</div></div><div class="kpi"><div class="k">You owe</div><div class="v ${debts?"neg":""}">${esc(pesoShort(debts))}</div></div></div>
     ${own.length||owe.length?`<div class="list">${own.map(([l,v])=>barRow(l, esc(peso(v)), v/(assets||1))).join("")}${owe.map(([l,v])=>barRow(l, esc(peso(-v)), v/(debts||1), "var(--neg)")).join("")}
     <div class="row"><span class="body"><span class="t">Net worth</span></span><span class="end amt">${esc(peso(assets-debts))}</span></div></div>`:""}`;
+  if ($("#runway-sum")) $("#runway-sum").innerHTML = runwayCardHtml();
 
   const cards = state.accounts.filter(isCredit);
-  $("#cards-sum").innerHTML = cards.length ? `<div class="list">${cards.map(a=>acctRow(a)).join("")}</div><p class="note">Pay the full amount due by the due date to avoid interest and late fees.</p>`
+  const hasAnyDebt = activeDebtsList().length > 0;
+  $("#cards-sum").innerHTML = cards.length ? `<div class="list">${cards.map(a=>acctRow(a)).join("")}</div><p class="note">Pay the full amount due by the due date to avoid interest and late fees.</p>${hasAnyDebt?`<div class="btns" style="margin-top:var(--s-2)"><button type="button" class="btn" data-payoff>Debt payoff plan</button></div>`:""}`
     : `<div class="empty">No credit cards or PayLater yet.<div class="btns"><button class="btn" data-addkind="credit">Add credit card</button><button class="btn" data-addkind="paylater">Add PayLater</button></div></div>`;
   const loans = state.accounts.filter(a=>a.kind==="lent"||a.kind==="borrowed");
   $("#loans-sum").innerHTML = loans.length ? `<div class="list">${loans.map(a=>acctRow(a)).join("")}</div>`
@@ -1095,6 +1190,11 @@ function openDetail(id){
     if (a.kind==="td"){ const m = tdMaturity(a); callout = m ? `${r.pending>0?`Includes ${peso(r.pending)} in interest, paid at maturity. `:""}${daysUntil(m)>0?`Matures ${fmtDate(m,true)}, in ${daysUntil(m)} days.`:`Matured ${fmtDate(m,true)}.`}` : "Add a start date and term in Settings to see the maturity date."; }
     if (a.kind==="savings" && a.credit==="monthly"){ const d = new Date(), last = new Date(d.getFullYear(), d.getMonth()+1, 0); callout = r.pending>0 ? `Includes ${peso(r.pending)} in interest earned so far this month. Your bank adds it on ${fmtDate(ymd(last),true)}.` : `Interest is added at the end of each month.`; }
     if (a.kind==="savings" && a.cap && r.value > a.cap) callout = (callout ? callout + "<br><br>" : "") + `Only the first ${peso(a.cap,0)} earns ${+a.rate}%. The other ${peso(r.value-a.cap)} earns ${+(a.over??a.rate)}%, so it may do better elsewhere.`;
+    if (a.kind==="savings" && a.promoMode){
+      const pa = calcPromoAlerts([a], todayStr())[0];
+      const pmTxt = pa ? `${esc(pa.title)}. ${esc(pa.detail)}` : a.promoMode==="monthly1" ? "Promo reminder: checks on the 1st–5th of each month." : a.promoDate ? `Promo ends ${esc(fmtDate(a.promoDate,true))}.` : "";
+      if (pmTxt) callout = (callout ? callout + "<br><br>" : "") + pmTxt;
+    }
     primary = `<button class="btn primary" data-addto="${a.id}">Add money</button>`;
   } else if (a.kind==="invest"){
     const gain = r.value - r.invested, pct = r.invested>0 ? gain/r.invested*100 : null;
@@ -1287,9 +1387,32 @@ function setDate(ds){
 }
 $$(".datechips .chip").forEach(c => c.onclick = () => setDate(ymd(new Date(Date.now() - Number(c.dataset.day)*864e5))));
 $("#t-date").onchange = () => setDate($("#t-date").value || todayStr());
-$$("#t-seg button").forEach(b => b.onclick = () => setType(b.dataset.type));
-$("#t-from").onchange = () => { const a = acctById($("#t-from").value); if (a && a.mrate!=null && a.kind==="paylater") $("#t-fee").value = a.mrate; syncInst(); };
-$("#t-inst").onchange = syncInst; $("#t-amt").oninput = () => { syncInst(); if (splitMode==="cats") updateSplitHint(); else if (splitMode==="kkb"){ if (kkbPeople!=="custom"){ const tot = num($("#t-amt").value)||0; if (tot>0) $("#t-kkb-mine").value = calcEqualShare(tot, Number(kkbPeople)).toFixed(2); } updateKkbHint(); } }; $("#t-fee").oninput = syncInst;
+function updateFxHint(){
+  const el = $("#t-fx-hint"); if (!el) return;
+  const fromA = ttype !== "income" ? acctById($("#t-from").value) : null;
+  const toA = ttype !== "expense" ? acctById($("#t-to").value) : null;
+  const cFrom = fromA ? acctCurrency(fromA) : null;
+  const cTo = toA ? acctCurrency(toA) : null;
+  const amt = num($("#t-amt").value) || 0, fx = fxNow();
+  let msg = "";
+  if (ttype === "transfer" && cFrom && cTo && cFrom !== cTo){
+    if (amt > 0){
+      msg = cFrom === "PHP"
+        ? `Converts ${peso(amt)} → $${(amt / fx).toFixed(2)} at ₱${fx} per $1.`
+        : `Converts $${amt.toFixed(2)} → ${peso(amt * fx)} at ₱${fx} per $1.`;
+    } else {
+      msg = `Cross-currency transfer uses ₱${fx} per $1.`;
+    }
+  } else if ((ttype === "expense" && cFrom === "USD") || (ttype === "income" && cTo === "USD")){
+    msg = amt > 0 ? `USD amount: $${amt.toFixed(2)} ≈ ${peso(amt * fx)} at ₱${fx} per $1.` : `Entered in USD (₱${fx} per $1).`;
+  }
+  el.textContent = msg;
+  el.hidden = !msg;
+}
+$$("#t-seg button").forEach(b => b.onclick = () => { setType(b.dataset.type); updateFxHint(); });
+$("#t-from").onchange = () => { const a = acctById($("#t-from").value); if (a && a.mrate!=null && a.kind==="paylater") $("#t-fee").value = a.mrate; syncInst(); updateFxHint(); };
+$("#t-to").onchange = updateFxHint;
+$("#t-inst").onchange = syncInst; $("#t-amt").oninput = () => { syncInst(); updateFxHint(); if (splitMode==="cats") updateSplitHint(); else if (splitMode==="kkb"){ if (kkbPeople!=="custom"){ const tot = num($("#t-amt").value)||0; if (tot>0) $("#t-kkb-mine").value = calcEqualShare(tot, Number(kkbPeople)).toFixed(2); } updateKkbHint(); } }; $("#t-fee").oninput = syncInst;
 function openTxn(pre={}){
   if (!state.accounts.length){ go("accounts"); openAcct(null); return; }
   editingTx = pre.editId ? state.txns.find(t=>t.id===pre.editId) : null;
@@ -1313,6 +1436,7 @@ function openTxn(pre={}){
   $$("#t-kkb-ppl .chip").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.ppl==="2")));
   setDate(t ? t.date : todayStr());
   setType(type);
+  updateFxHint();
   openSheet($("#d-txn")); setTimeout(()=>$("#t-amt").focus(),60);
 }
 $("#txn-form").onsubmit = e => {
@@ -1330,6 +1454,9 @@ $("#txn-form").onsubmit = e => {
   if (ttype!=="income") t.from = $("#t-from").value; else delete t.from;
   if (ttype!=="expense") t.to = $("#t-to").value; else delete t.to;
   if (ttype!=="transfer") t.category = tcat; else delete t.category;
+  const fromC = t.from ? acctCurrency(acctById(t.from)) : null;
+  const toC = t.to ? acctCurrency(acctById(t.to)) : null;
+  if (fromC === "USD" || toC === "USD") t.fx = fxNow(); else delete t.fx;
   if (editingTx && editingTx.inst){
     const fromAcct = acctById(t.from);
     if (!fromAcct || !isCredit(fromAcct)){
@@ -1396,7 +1523,7 @@ $("#txn-form").onsubmit = e => {
   }
   window.__txnSaved = true;
   save(); render(); $("#d-txn").close();
-  toast(editingTx ? "Transaction updated" : `${ttype==="expense"?"Expense":ttype==="income"?"Income":"Transfer"} of ${peso(t.amount)} saved`, () => restore(before, "Change undone"));
+  toast(editingTx ? "Transaction updated" : `${ttype==="expense"?"Expense":ttype==="income"?"Income":"Transfer"} of ${moneyFor(acctById(ttype==="income"?t.to:t.from), t.amount)} saved`, () => restore(before, "Change undone"));
 };
 $("#t-del").onclick = () => {
   const t = editingTx; if (!t) return;
@@ -1409,20 +1536,34 @@ $("#t-del").onclick = () => {
 
 /* ---------- account settings sheet ---------- */
 let editing = null;
+function syncPromoUI(){
+  const pm = $("#a-promomode")?.value || "";
+  if ($("#a-promodate-wrap")) $("#a-promodate-wrap").hidden = pm !== "date";
+  if ($("#a-promobase-wrap")) $("#a-promobase-wrap").hidden = !pm;
+}
 function syncKind(){
   const k = $("#a-kind").value;
   $$("#acct-form [data-for]").forEach(el => el.hidden = !el.dataset.for.split(" ").includes(k));
   const debt = !!KIND[k].debt;
-  $("#a-open-label").textContent = k==="lent" ? "Amount they owe you now (₱)" : debt ? "Amount you owe now (₱)" : k==="invest" ? "Current value (₱)" : "Balance today (₱)";
+  const curOk = ["cash","wallet","savings","td","invest"].includes(k);
+  const sym = curOk && $("#a-cur")?.value === "USD" ? "$" : "₱";
+  $("#a-open-label").textContent = k==="lent" ? "Amount they owe you now (₱)" : debt ? "Amount you owe now (₱)" : k==="invest" ? `Current value (${sym})` : `Balance today (${sym})`;
   $("#a-person-label").textContent = k==="lent" ? "Who owes you" : "Who you owe";
   $("#a-mrate-label").textContent = k==="paylater" ? "Fee (% a month)" : "Interest if unpaid (% a month)";
   $("#a-name-label").textContent = (k==="lent"||k==="borrowed") ? "Name (optional)" : "Name";
+  syncPromoUI();
 }
 $("#a-kind").onchange = syncKind;
+$("#a-cur")?.addEventListener("change", syncKind);
+$("#a-promomode")?.addEventListener("change", syncPromoUI);
 function fillAcct(a){
   $("#a-name").value = a.name || ""; $("#a-kind").value = a.kind || "savings";
+  if ($("#a-cur")) $("#a-cur").value = acctCurrency(a);
   $("#a-credit").value = a.credit || "daily";
   $("#a-rate").value = a.rate ?? ""; $("#a-cap").value = a.cap ?? ""; $("#a-over").value = a.over ?? ""; $("#a-tax").checked = a.taxed !== false;
+  if ($("#a-promomode")) $("#a-promomode").value = a.promoMode || "";
+  if ($("#a-promodate")) $("#a-promodate").value = a.promoDate || "";
+  if ($("#a-promobase")) $("#a-promobase").value = a.promoBase ?? "";
   $("#a-start").value = a.start || ""; $("#a-term").value = a.term ?? ""; $("#a-opened").value = a.opened || ""; $("#a-payout").value = a.payout || "compound";
   $("#a-platform").value = a.platform || ""; $("#a-limit").value = a.limit ?? ""; $("#a-due").value = a.dueDay ?? ""; $("#a-stmt").value = a.stmtDay ?? ""; $("#a-mrate").value = a.mrate ?? "";
   $("#a-person").value = a.person || ""; $("#a-ldue").value = a.dueDate || ""; $("#a-lrate").value = a.lrate ?? "";
@@ -1454,7 +1595,8 @@ $("#acct-form").onsubmit = e => {
   let name = $("#a-name").value.trim();
   if (!name && (kind==="lent"||kind==="borrowed")) name = person ? (kind==="lent" ? `Lent to ${person}` : `Borrowed from ${person}`) : "";
   if (!name) return err(kind==="lent"||kind==="borrowed" ? "Add the person’s name." : "Give the account a name.");
-  const a = {name, kind, logo: lookState.logo || undefined, customColor: lookState.custom || undefined,
+  const curSel = ["cash","wallet","savings","td","invest"].includes(kind) ? ($("#a-cur")?.value || "PHP") : "PHP";
+  const a = {name, kind, currency: curSel === "USD" ? "USD" : undefined, logo: lookState.logo || undefined, customColor: lookState.custom || undefined,
     cardStyle: lookState.style || undefined, cardDesign: lookState.design || undefined,
     last4: /^\d{4}$/.test($("#a-last4").value.trim()) ? $("#a-last4").value.trim() : undefined,
     network: $("#a-net").value || undefined};
@@ -1462,7 +1604,15 @@ $("#acct-form").onsubmit = e => {
   if (earns({kind})){ a.rate = num($("#a-rate").value); if (!(a.rate>=0)) return err("Enter the yearly interest rate, like 10 for 10%."); }
   if (kind==="savings"){ a.cap = optNum($("#a-cap").value); a.over = optNum($("#a-over").value); a.taxed = $("#a-tax").checked; a.credit = $("#a-credit").value;
     if (a.cap!=null && !(a.cap>0)) return err("The limit must be above ₱0, or leave it blank.");
-    if (a.over!=null && !(a.over>=0)) return err("The rate above the limit must be 0% or higher."); }
+    if (a.over!=null && !(a.over>=0)) return err("The rate above the limit must be 0% or higher.");
+    const pm = $("#a-promomode")?.value || "";
+    if (pm){
+      a.promoMode = pm;
+      a.promoDate = pm === "date" ? ($("#a-promodate").value || null) : null;
+      if (pm === "date" && !validDate(a.promoDate)) return err("Pick the date your promo rate ends.");
+      a.promoBase = optNum($("#a-promobase").value);
+      if (a.promoBase!=null && !(a.promoBase>=0)) return err("Base rate must be 0% or higher.");
+    } }
   if (kind==="td"){ a.taxed = $("#a-tax").checked; a.start = $("#a-start").value || null; a.term = optNum($("#a-term").value);
     if (a.term!=null && (!Number.isInteger(a.term) || a.term<1)) return err("Enter the term in whole months, like 6."); }
   if (kind==="mp2"){ a.opened = $("#a-opened").value || null; a.payout = $("#a-payout").value; }
@@ -1478,14 +1628,18 @@ $("#acct-form").onsubmit = e => {
   if (kind==="lent"||kind==="borrowed"){ a.person = person; a.dueDate = $("#a-ldue").value || null; if (kind==="borrowed") { a.lrate = optNum($("#a-lrate").value); if (a.lrate!=null && !(a.lrate>=0)) return err("Enter an interest rate of 0% or higher."); } }
   const before = snapshot();
   if (editing){
-    ["rate","cap","over","taxed","credit","start","term","opened","payout","platform","limit","dueDay","stmtDay","mrate","person","dueDate","lrate"].forEach(k=>delete editing[k]);
+    ["currency","rate","cap","over","taxed","credit","promoMode","promoDate","promoBase","start","term","opened","payout","platform","limit","dueDay","stmtDay","mrate","person","dueDate","lrate"].forEach(k=>delete editing[k]);
     Object.assign(editing, a);
     save(); render(); $("#d-acct").close(); toast("Settings saved", () => restore(before, "Change undone"));
   } else {
     const acct = {id:uid(), color: COLORS[state.accounts.length % COLORS.length], ...a};
     state.accounts.push(acct);
     const open = num($("#a-open").value);
-    if (open>0) state.txns.push({id:uid(), ts:Date.now(), type:"adjust", opening:true, to:acct.id, amount: KIND[kind].debt ? -open : open, date: (kind==="td"&&acct.start&&acct.start<=todayStr())?acct.start:todayStr(), note:""});
+    if (open>0){
+      const otx = {id:uid(), ts:Date.now(), type:"adjust", opening:true, to:acct.id, amount: KIND[kind].debt ? -open : open, date: (kind==="td"&&acct.start&&acct.start<=todayStr())?acct.start:todayStr(), note:""};
+      if (acctCurrency(acct)==="USD") otx.fx = fxNow();
+      state.txns.push(otx);
+    }
     save(); render(); $("#d-acct").close(); toast(`${acct.name} added`, () => restore(before, "Account removed"));
   }
 };
@@ -1502,9 +1656,10 @@ $("#a-del").onclick = async () => {
 let balId = null, balEdit = null;
 function syncBal(){
   const a = acctById(balId); if (!a) return;
-  const debt = isDebt(a), cur = debt ? owedOn(a.id) : calc.res[a.id].value;
-  $("#b-label").textContent = debt ? "Amount you owe now" : a.kind==="lent" ? "Amount still owed to you" : a.kind==="invest" ? "Current value in your app" : "Balance in your app";
-  $("#b-hint").textContent = `Pitaka has ${peso(cur)}. Enter the real amount and Pitaka records the difference.`;
+  const debt = isDebt(a), isUsd = acctCurrency(a)==="USD", sym = isUsd ? "$" : "₱";
+  const cur = debt ? owedOn(a.id) : (isUsd ? (calc.res[a.id].nativeValue ?? 0) : calc.res[a.id].value);
+  $("#b-label").textContent = debt ? "Amount you owe now" : a.kind==="lent" ? "Amount still owed to you" : a.kind==="invest" ? `Current value in your app (${sym})` : `Balance in your app (${sym})`;
+  $("#b-hint").textContent = `Pitaka has ${moneyFor(a, cur)}. Enter the real amount and Pitaka records the difference.`;
   $("#b-amt").value = cur ? cur.toFixed(2) : "";
 }
 function openBal(id){
@@ -1527,20 +1682,24 @@ $("#bal-form").onsubmit = e => {
   const a = acctById(balId);
   if (!a) return;
   if (a.kind==="invest" && calc.res[balId]?.holdings) { $("#d-bal").close(); openPrices(balId); return; }
+  const isUsd = acctCurrency(a)==="USD";
   const v = num($("#b-amt").value);
-  if (!(v>=0)){ $("#b-err").textContent = "Enter an amount of ₱0 or more."; return; }
+  if (!(v>=0)){ $("#b-err").textContent = `Enter an amount of ${isUsd?"$":"₱"}0 or more.`; return; }
   const target = isDebt(a) ? -v : v;
-  const diff = Math.round((target - calc.res[balId].value)*100)/100;
+  const curNative = isUsd ? (calc.res[balId].nativeValue ?? 0) : calc.res[balId].value;
+  const diff = Math.round((target - curNative)*100)/100;
   if (Math.abs(diff) < 0.01){
     $("#d-bal").close();
-    toast(`${a.name} already matches ${peso(v)}`);
+    toast(`${a.name} already matches ${moneyFor(a, v)}`);
     return;
   }
   const before = snapshot();
   const first = !state.txns.some(t=>t.to===balId||t.from===balId);
-  state.txns.push({id:uid(), ts:Date.now(), type:"adjust", opening:first, to:balId, amount:diff, date:todayStr(), note:""});
+  const rec = {id:uid(), ts:Date.now(), type:"adjust", opening:first, to:balId, amount:diff, date:todayStr(), note:""};
+  if (isUsd) rec.fx = fxNow();
+  state.txns.push(rec);
   save(); render(); $("#d-bal").close();
-  toast(`${a.name} updated to ${peso(v)}`, () => restore(before, "Change undone"));
+  toast(`${a.name} updated to ${moneyFor(a, v)}`, () => restore(before, "Change undone"));
 };
 
 /* ---------- plan sheet ---------- */
@@ -2023,7 +2182,7 @@ $("#ci-form")?.addEventListener("submit", e => {
     if (it.type === "expense") rec.from = it.from; else rec.to = it.to;
     state.txns.push(rec);
   });
-  save(); render(); $("#d-csvimport").close();
+  save(); render(); $("#d-csvimport").close(); if ($("#d-settings")?.open) $("#d-settings").close();
   toast(`Imported ${picks.length} record${picks.length===1?"":"s"}`, () => restore(before, "CSV import undone"));
 });
 
@@ -2141,7 +2300,7 @@ const fxNow = () => Number(state.prefs.usdphp) || 58;
 function tradesValid(acctId, holdId, list){
   let u = 0;
   const sorted = list.filter(t => t.acct === acctId && t.hold === holdId).sort((a,b) => a.date.localeCompare(b.date) || (a.ts||0) - (b.ts||0));
-  for (const t of sorted){ u += t.side === "buy" ? Number(t.units) : -Number(t.units); if (u < -1e-9) return false; }
+  for (const t of sorted){ if (t.side === "dividend") continue; u += t.side === "buy" ? Number(t.units) : -Number(t.units); if (u < -1e-9) return false; }
   return true;
 }
 const holdingsOf = acctId => state.holdings.filter(h=>h.acct===acctId);
@@ -2151,10 +2310,16 @@ function holdingsCalc(acctId){
   const hs = holdingsOf(acctId), tr = state.trades.filter(t=>t.acct===acctId).sort((a,b)=>a.date.localeCompare(b.date)||a.ts-b.ts);
   if (!hs.length && !tr.length) return {any:false};
   const pos = {}; hs.forEach(h=>pos[h.id]={units:0,cost:0});
-  let cashOut=0, cashIn=0, realized=0, fees=0;
+  let cashOut=0, cashIn=0, realized=0, fees=0, dividends=0;
   for (const t of tr){
     const p = pos[t.hold]; if (!p) continue;
-    const gross = t.units*t.price*(t.fx||1), fee = Number(t.fee)||0; fees += fee;
+    const fee = Number(t.fee)||0; fees += fee;
+    if (t.side==="dividend"){
+      const net = Number(t.price)*(t.fx||1) - fee;
+      cashIn += net; realized += net; dividends += net;
+      continue;
+    }
+    const gross = t.units*t.price*(t.fx||1);
     if (t.side==="buy"){ p.units += t.units; p.cost += gross+fee; cashOut += gross+fee; }
     else { const avg = p.units ? p.cost/p.units : 0, u = Math.min(t.units, p.units); p.cost -= avg*u; p.units -= u; cashIn += gross-fee; realized += gross-fee-avg*u; }
   }
@@ -2163,7 +2328,7 @@ function holdingsCalc(acctId){
     const priceP = h.price!=null ? h.price*fx : (ps.units ? ps.cost/ps.units : 0), value = ps.units*priceP;
     market += value; costOpen += ps.cost;
     return {h, units:ps.units, cost:ps.cost, avg: ps.units ? ps.cost/ps.units : 0, priceP, value, gain:value-ps.cost}; });
-  return {any:true, rows, market, costOpen, cashOut, cashIn, realized, fees};
+  return {any:true, rows, market, costOpen, cashOut, cashIn, realized, fees, dividends};
 }
 function holdIcon(h){ return h.type==="crypto" ? "coin" : "trend"; }
 function holdingsHtml(a){
@@ -2180,27 +2345,39 @@ function holdingsHtml(a){
   const cashLine = Math.abs(r.cash) >= 1 ? `<div class="row"><span class="avatar" style="--c:var(--text-2)">${icon("cash")}</span><span class="body"><span class="t" style="display:block">Cash in account</span><span class="s" style="display:block">${r.cash<0?"Optional: record the transfer into this account to track leftover cash":"Not invested yet"}</span></span><span class="end amt ${r.cash<0?"neg":""}">${esc(peso(r.cash))}</span></div>` : "";
   const trades = state.trades.filter(t=>t.acct===a.id).sort((x,y)=>y.date.localeCompare(x.date)||y.ts-x.ts).slice(0,8);
   const h = id => state.holdings.find(z=>z.id===id);
+  const divNote = r.dividends > 0 ? ` Dividends: ${esc(peso(r.dividends))}.` : "";
   return head + `<div class="list">${list}${cashLine}</div>`
     + (stale ? `<div class="callout warn">Prices were last updated ${esc(fmtDate(oldest,true))}. Update them for an accurate value.</div>` : "")
-    + `<p class="note">Realized gains from sales: ${esc(peso(r.realized||0))}. Fees paid: ${esc(peso(r.fees||0))}.</p></div>`
-    + (trades.length ? `<div class="section" style="margin-top:var(--s-5)"><div class="section-h"><h2>Buys and sells</h2></div><div class="list">${trades.map(t=>{ const hd = h(t.hold), cs = curSym(hd?.cur);
-        return `<div class="row"><span class="avatar" style="--c:${t.side==="buy"?"var(--brand)":"var(--neg)"}">${icon(t.side==="buy"?"plus":"minus")}</span><span class="body"><span class="t" style="display:block">${t.side==="buy"?"Bought":"Sold"} ${esc(unitsFmt(t.units))} ${esc(hd?.symbol||"")}</span><span class="s" style="display:block">${esc(fmtDate(t.date))} · ${cs}${Number(t.price).toLocaleString("en-PH",{maximumFractionDigits:6})} each${t.fee?` · fee ${esc(peso(t.fee))}`:""}</span></span><button class="x" data-deltrade="${t.id}" aria-label="Delete this ${t.side}">${icon("x")}</button></div>`; }).join("")}</div></div>` : "");
+    + `<p class="note">Realized gains: ${esc(peso(r.realized||0))}.${divNote} Fees paid: ${esc(peso(r.fees||0))}.</p></div>`
+    + (trades.length ? `<div class="section" style="margin-top:var(--s-5)"><div class="section-h"><h2>Activity</h2></div><div class="list">${trades.map(t=>{ const hd = h(t.hold), cs = curSym(hd?.cur);
+        const isDiv = t.side === "dividend";
+        const ic = isDiv ? "coin" : (t.side==="buy"?"plus":"minus");
+        const col = isDiv ? "var(--pos)" : (t.side==="buy"?"var(--brand)":"var(--neg)");
+        const title = isDiv ? `Dividend · ${esc(hd?.symbol||"")}` : `${t.side==="buy"?"Bought":"Sold"} ${esc(unitsFmt(t.units))} ${esc(hd?.symbol||"")}`;
+        const sub = isDiv ? `${esc(fmtDate(t.date))} · ${cs}${Number(t.price).toLocaleString("en-PH",{maximumFractionDigits:6})}${t.fee?` · fee ${esc(peso(t.fee))}`:""}` : `${esc(fmtDate(t.date))} · ${cs}${Number(t.price).toLocaleString("en-PH",{maximumFractionDigits:6})} each${t.fee?` · fee ${esc(peso(t.fee))}`:""}`;
+        return `<div class="row"><span class="avatar" style="--c:${col}">${icon(ic)}</span><span class="body"><span class="t" style="display:block">${title}</span><span class="s" style="display:block">${sub}</span></span><button class="x" data-deltrade="${t.id}" aria-label="Delete this ${t.side}">${icon("x")}</button></div>`; }).join("")}</div></div>` : "");
 }
 
 /* trade sheet */
 let trAcct = null, trSide = "buy";
 function trCur(){ const v = $("#tr-hold").value; return v==="__new" ? $("#tr-cur").value : state.holdings.find(h=>h.id===v)?.cur || "PHP"; }
 function trSync(){
-  const isNew = $("#tr-hold").value==="__new";
+  const isNew = $("#tr-hold").value==="__new", isDiv = trSide==="dividend";
   $("#tr-new").hidden = !isNew;
   $$("#tr-seg button").forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.side===trSide)));
   $("#tr-seg button[data-side=sell]").disabled = isNew;
-  if (isNew && trSide==="sell") { trSide = "buy"; return trSync(); }
-  const cur = trCur(); $("#tr-price-label").textContent = `Price per unit (${curSym(cur)})`;
-  $("#tr-title").textContent = trSide==="buy" ? "Record a buy" : "Record a sale"; $("#tr-save").textContent = trSide==="buy" ? "Save buy" : "Save sale";
+  $("#tr-seg button[data-side=dividend]").disabled = isNew;
+  if (isNew && (trSide==="sell" || trSide==="dividend")) { trSide = "buy"; return trSync(); }
+  if ($("#tr-units-wrap")) $("#tr-units-wrap").hidden = isDiv;
+  const cur = trCur();
+  $("#tr-price-label").textContent = isDiv ? `Dividend received (${curSym(cur)})` : `Price per unit (${curSym(cur)})`;
+  $("#tr-title").textContent = isDiv ? "Record a dividend" : trSide==="buy" ? "Record a buy" : "Record a sale";
+  $("#tr-save").textContent = isDiv ? "Save dividend" : trSide==="buy" ? "Save buy" : "Save sale";
   const u = num($("#tr-units").value), pr = num($("#tr-price").value), fee = num($("#tr-fee").value)||0, fx = cur==="USD" ? fxNow() : 1;
   let hint = "";
-  if (u>0 && pr>0){
+  if (isDiv && pr > 0){
+    hint = `Adds ${peso(pr*fx - fee)}${cur==="USD"?` (at ₱${fx} per $1)`:""} to cash & realized gains without changing units or cost.`;
+  } else if (u>0 && pr>0){
     const gross = u*pr*fx;
     hint = trSide==="buy" ? `Total ${peso(gross+fee)}${cur==="USD"?` at ₱${fx} per $1`:""}.` : `You’ll receive about ${peso(gross-fee)}${cur==="USD"?` at ₱${fx} per $1`:""}.`;
     const r = calc.res[trAcct];
@@ -2218,14 +2395,14 @@ function renderQuick(){
 $("#tr-quick").onclick = e => {
   const b = e.target.closest("[data-qsym]"); if (!b) return;
   const sym = b.dataset.qsym, have = holdingsOf(trAcct).find(h=>h.symbol===sym);
-  if (have){ $("#tr-hold").value = have.id; $("#tr-price").value = have.price ?? ""; }
+  if (have){ $("#tr-hold").value = have.id; $("#tr-price").value = trSide==="dividend" ? "" : (have.price ?? ""); }
   else {
     $("#tr-hold").value = "__new"; $("#tr-sym").value = sym;
     const type = (POPULAR.find(x=>x[0]===sym)||[0,"etf"])[1]; $("#tr-type").value = type;
     const plat = (acctById(trAcct)?.platform||acctById(trAcct)?.name||"").toLowerCase();
     $("#tr-cur").value = type==="crypto" && !/gotrade|ibkr|interactive/.test(plat) ? "PHP" : "USD"; $("#tr-price").value = "";
   }
-  trSync(); $("#tr-units").focus();
+  trSync(); (trSide==="dividend" ? $("#tr-price") : $("#tr-units")).focus();
 };
 $("#tr-acct").onchange = () => openTrade($("#tr-acct").value, null, trSide);
 function openTrade(acctId, holdId, side){
@@ -2237,23 +2414,24 @@ function openTrade(acctId, holdId, side){
   const a = acctById(acctId), plat = (a?.platform||a?.name||"").toLowerCase();
   $("#tr-sym").value = ""; $("#tr-type").value = /coins|crypto|binance|pdax/.test(plat) ? "crypto" : "etf"; $("#tr-cur").value = /coins|pdax|col|pse/.test(plat) ? "PHP" : "USD";
   $("#tr-units").value = ""; $("#tr-fee").value = ""; $("#tr-date").value = todayStr(); $("#tr-err").textContent = "";
-  const h = hs.find(x=>x.id===$("#tr-hold").value); $("#tr-price").value = h?.price ?? "";
-  trSync(); openSheet($("#d-trade"), true); setTimeout(()=>($("#tr-hold").value==="__new" ? $("#tr-sym") : $("#tr-units")).focus(), 60);
+  const h = hs.find(x=>x.id===$("#tr-hold").value); $("#tr-price").value = trSide==="dividend" ? "" : (h?.price ?? "");
+  trSync(); openSheet($("#d-trade"), true); setTimeout(()=>($("#tr-hold").value==="__new" ? $("#tr-sym") : (trSide==="dividend" ? $("#tr-price") : $("#tr-units"))).focus(), 60);
 }
 const _trSync = trSync;
-trSync = function(){ _trSync(); renderQuick(); $("#tr-date-label").textContent = trSide==="buy" ? "Date bought" : "Date sold"; $("#tr-another").textContent = "Add another"; };
+trSync = function(){ _trSync(); renderQuick(); $("#tr-date-label").textContent = trSide==="dividend" ? "Date received" : trSide==="buy" ? "Date bought" : "Date sold"; $("#tr-another").textContent = "Add another"; };
 $("#tr-another").onclick = () => { window.__trAgain = true; $("#trade-form").requestSubmit(); };
 $("#tr-sym").addEventListener("input", () => renderQuick());
-$$("#tr-seg button").forEach(b => b.onclick = () => { trSide = b.dataset.side; trSync(); });
-$("#tr-hold").onchange = () => { const h = state.holdings.find(x=>x.id===$("#tr-hold").value); $("#tr-price").value = h?.price ?? ""; trSync(); };
+$$("#tr-seg button").forEach(b => b.onclick = () => { trSide = b.dataset.side; if (trSide==="dividend") $("#tr-price").value = ""; trSync(); });
+$("#tr-hold").onchange = () => { const h = state.holdings.find(x=>x.id===$("#tr-hold").value); $("#tr-price").value = trSide==="dividend" ? "" : (h?.price ?? ""); trSync(); };
 ["#tr-units","#tr-price","#tr-fee"].forEach(id => $(id).oninput = trSync); $("#tr-cur").onchange = trSync;
 $("#trade-form").onsubmit = e => {
   e.preventDefault();
   const err = m => { $("#tr-err").textContent = m; };
-  const isNew = $("#tr-hold").value==="__new", u = num($("#tr-units").value), pr = num($("#tr-price").value), fee = optNum($("#tr-fee").value) ?? 0, date = $("#tr-date").value || todayStr();
+  const isNew = $("#tr-hold").value==="__new", isDiv = trSide==="dividend";
+  const u = isDiv ? 1 : num($("#tr-units").value), pr = num($("#tr-price").value), fee = optNum($("#tr-fee").value) ?? 0, date = $("#tr-date").value || todayStr();
   if (isNew && !$("#tr-sym").value.trim()) return err("Enter the symbol, like VOO or BTC.");
-  if (!(u>0)) return err("Enter how many units, like 0.27.");
-  if (!(pr>0)) return err("Enter the price per unit.");
+  if (!isDiv && !(u>0)) return err("Enter how many units, like 0.27.");
+  if (!(pr>0)) return err(isDiv ? "Enter the dividend amount received." : "Enter the price per unit.");
   if (!(fee>=0)) return err("Fees can’t be negative.");
   if (!validDate(date)) return err("Enter a date from 2000 onward.");
   if (date > todayStr()) return err("Pick today or an earlier date.");
@@ -2270,10 +2448,11 @@ $("#trade-form").onsubmit = e => {
     return err(`On ${fmtDate(date)} you didn’t hold ${unitsFmt(u)} units yet (held now: ${unitsFmt(row?.units||0)}).`);
   }
   state.trades.push(cand);
-  if (!h.priceDate || date >= h.priceDate){ h.price = pr; h.priceDate = date; }
+  if (!isDiv && (!h.priceDate || date >= h.priceDate)){ h.price = pr; h.priceDate = date; }
+  calc = compute(); recordPriceSnapshot(state, calc, todayStr());
   save(); render(); const again = !!window.__trAgain; window.__trAgain = false; $("#d-trade").close(); if ($("#d-detail").open) openDetail(trAcct);
   if (again) setTimeout(() => openTrade(trAcct, h.id, trSide), 60);
-  toast(`${trSide==="buy"?"Bought":"Sold"} ${unitsFmt(u)} ${h.symbol}`, () => { restore(before, "Change undone"); if ($("#d-detail").open) openDetail(trAcct); });
+  toast(isDiv ? `Recorded ${curSym(h.cur)}${pr.toLocaleString("en-PH",{maximumFractionDigits:4})} dividend for ${h.symbol}` : `${trSide==="buy"?"Bought":"Sold"} ${unitsFmt(u)} ${h.symbol}`, () => { restore(before, "Change undone"); if ($("#d-detail").open) openDetail(trAcct); });
 };
 
 /* prices sheet */
@@ -2296,6 +2475,7 @@ $("#prices-form").onsubmit = e => {
   const before = snapshot();
   if (!$("#pr-fx-wrap").hidden) state.prefs.usdphp = fx;
   $$("#pr-rows [data-hprice]").forEach(i => { const h = state.holdings.find(x=>x.id===i.dataset.hprice); const v = num(i.value); if (h && (v!==h.price || h.priceDate!==todayStr())){ h.price = v; h.priceDate = todayStr(); } });
+  calc = compute(); recordPriceSnapshot(state, calc, todayStr());
   save(); render(); $("#d-prices").close(); if ($("#d-detail").open && prAcct) openDetail(prAcct);
   toast("Prices updated", () => restore(before, "Change undone"));
 };
@@ -2332,7 +2512,7 @@ document.addEventListener("click", e => {
     state.trades = remaining;
     if (!state.trades.some(z=>z.hold===t.hold)) state.holdings = state.holdings.filter(h=>h.id!==t.hold);
     save(); render(); openDetail(t.acct);
-    toast(`${t.side==="buy"?"Buy":"Sale"} deleted`, () => { restore(before, "Restored"); openDetail(t.acct); });
+    toast(`${t.side==="buy"?"Buy":t.side==="dividend"?"Dividend":"Sale"} deleted`, () => { restore(before, "Restored"); openDetail(t.acct); });
   }
 });
 
@@ -2790,8 +2970,10 @@ const INSIGHT = {
       <div class="section" style="margin-top:var(--s-5)"><div class="section-h"><h2>By account</h2></div>${ea.length?`<div class="list">${ea.map(a=>`<button class="row" data-open="${a.id}">${avatar(a)}<span class="body"><span class="t" style="display:block">${esc(a.name)}</span><span class="s" style="display:block">${esc(subLabel(a))}</span></span><span class="end"><span class="amt gain" style="display:block">+${esc(peso(R[a.id].month))}</span><span class="s" style="display:block">this month</span></span></button>`).join("")}</div>`:`<div class="empty">No accounts earning interest yet.</div>`}</div>
       ${ea.some(a=>a.kind==="savings"&&a.cap&&R[a.id].value>a.cap)?`<div class="callout">Some savings are above their boosted-rate limit. Moving the extra to MP2 could earn more.</div>`:""}`]; },
   networth(){ const h = calc.history.slice(-nwRange), ch = h.length>1 ? h[h.length-1][1]-h[0][1] : 0;
+    const hasSnaps = Object.keys(state.priceHistory || {}).length > 0;
+    const invNote = hasSnaps ? "Investments use saved daily price snapshots where available." : "Investments count at cost except today.";
     return ["Net worth", `<div class="range-chips" role="group" aria-label="Range">${[[30,"30 days"],[90,"90 days"],[365,"1 year"]].map(([d,l])=>`<button class="chip" data-nwrange="${d}" aria-pressed="${d===nwRange}">${l}</button>`).join("")}</div>
-      <div class="chart-card">${chartSvg(h)}</div><p class="note">${Math.abs(ch)<1?"About the same over this period.":`${ch>0?"Up":"Down"} ${esc(peso(Math.abs(ch),0))} over this period.`} Investments count at cost except today.</p>
+      <div class="chart-card">${chartSvg(h)}</div><p class="note">${Math.abs(ch)<1?"About the same over this period.":`${ch>0?"Up":"Down"} ${esc(peso(Math.abs(ch),0))} over this period.`} ${invNote}</p>
       <div class="section" style="margin-top:var(--s-5)"><div class="section-h"><h2>What you own and owe</h2></div>${$("#balsheet").innerHTML}</div>`]; },
   spending(){ const mk = todayStr().slice(0,7), me = monthExpenses(mk), ce = Object.entries(me.by).sort((a,b)=>b[1]-a[1]);
     return ["Spending, this month", `<div class="kpis"><div class="kpi"><div class="k">Spent</div><div class="v">${esc(pesoShort(me.total))}</div></div><div class="kpi"><div class="k">Records</div><div class="v">${state.txns.filter(t=>t.type==="expense"&&t.date.slice(0,7)===mk).length}</div></div></div>
@@ -3493,6 +3675,7 @@ const SUM_SECS = [
   {id:"trends", sel:"#cat-trends", name:"Category trends", desc:"Each category versus its usual"},
   {id:"plan", sel:"#plan-list", name:"Monthly plan", desc:"Your plan with Paid and Move buttons"},
   {id:"balsheet", sel:"#balsheet", name:"What you own and owe", desc:"Assets, debts and net worth"},
+  {id:"runway", sel:"#runway-sum", name:"Emergency runway", desc:"How many months your liquid cash covers"},
   {id:"cards", sel:"#cards-sum", name:"Cards and PayLater", desc:"What you owe and when it’s due"},
   {id:"loans", sel:"#loans-sum", name:"Lent and borrowed", desc:"Money owed to you and by you"},
   {id:"interest", sel:"#int-sum", name:"Interest earned", desc:"Today, this month and all time"},
@@ -3844,7 +4027,11 @@ function goalsHtml(){
   const end = accts.reduce((s,a)=>s+project(a, R[a.id].value, monthlyOf(a), months),0);
   const goals = (state.goals||[]).map(g => { const {have,pct} = goalProgress(g), need = goalMonthly(g);
     return `<button class="row" data-goal="${g.id}" style="display:block;min-height:0"><span style="display:flex;justify-content:space-between;gap:12px"><span><span class="t" style="display:block">${esc(g.name)}</span><span class="s" style="display:block">${esc(pesoShort(have))} of ${esc(pesoShort(g.target))}</span></span><span class="amt">${(pct*100).toFixed(0)}%</span></span><span class="bar" style="display:block;height:8px;margin-top:8px"><i class="${pct>=1?"done":""}" style="width:${pct*100}%"></i></span><span class="s" style="display:block;margin-top:6px">${pct>=1?"Reached.":need!=null?`About ${esc(peso(need,0))} a month to get there`:(g.by && g.by <= todayStr().slice(0,7) ? "Target date passed. Update the date to recalculate." : "Add a date to see the monthly amount")}</span></button>`; }).join("");
-  return `<div class="section" style="margin-top:0"><div class="section-h"><h2>Goals</h2><button class="link" data-goal-add>Add goal</button></div>${goals?`<div class="list">${goals}</div>`:`<div class="empty">Add a goal, like “Business capital ₱500,000 by 2031”.<div class="btns"><button class="btn primary" data-goal-add>Add a goal</button></div></div>`}</div>
+  const hasDebt = state.accounts.some(a => (isCredit(a) || a.kind === "borrowed") && owedOn(a.id) > 0.005);
+  const payoffSec = hasDebt ? `<div class="section"><div class="section-h"><h2>Debt payoff</h2></div><div class="runway-card"><div class="s" style="font-size:.86rem;color:var(--text-2);margin-bottom:8px">Compare Avalanche (lowest interest) vs Snowball (fastest wins) for your active balances.</div><button type="button" class="btn primary" data-payoff>Open debt payoff plan</button></div></div>` : "";
+  return `<div class="section" style="margin-top:0"><div class="section-h"><h2>Emergency runway</h2></div>${runwayCardHtml()}</div>
+    ${payoffSec}
+    <div class="section"><div class="section-h"><h2>Goals</h2><button class="link" data-goal-add>Add goal</button></div>${goals?`<div class="list">${goals}</div>`:`<div class="empty">Add a goal, like “Business capital ₱500,000 by 2031”.<div class="btns"><button class="btn primary" data-goal-add>Add a goal</button></div></div>`}</div>
     <div class="section"><div class="section-h"><h2>Where you’ll be</h2></div><button class="proj-chart" data-fplan style="width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer"><div class="k" style="font-size:.8rem;color:var(--text-2)">In ${hz} year${hz>1?"s":""}, if you follow your plan</div><div class="proj-big">≈ ${esc(peso(end,0))}</div><div class="s" style="font-size:.82rem;color:var(--text-2)">An estimate, not a promise. Tap to change the years, returns and plan.</div></button></div>`;
 }
 function renderPlanPage(){
@@ -3938,7 +4125,7 @@ $("#st-fx").onchange = () => setPref("fx", $("#st-fx").value);
 
 /* ---------- test hook (only with ?test in the address) ---------- */
 if (/[?&]test\b/.test(location.search)) window.__pitaka = {
-  get state(){ return state; }, set state(v){ state = v; }, compute:() => compute(), evalExpr, occDates, processRecurring, recPaid, recSkip, planProgress, normalizeMoney, ensureP17, save, render, go, migrate, defaults, todayStr, parseReceipt, upcomingForReminders, smartGuess, lockCfg: () => lockCfg(), cycleInfo, dueNow, firstSpendable, inflNow, inflSummary, sanitizeImport, uiConfirm, uiPrompt, transactionsToCsv, parseCsvText, detectBankPreset, mapCsvRows, buildCategorySplitTxns, buildKkbSplitTxns
+  get state(){ return state; }, set state(v){ state = v; }, compute:() => compute(), evalExpr, occDates, processRecurring, recPaid, recSkip, planProgress, normalizeMoney, ensureP17, save, render, go, migrate, defaults, todayStr, parseReceipt, upcomingForReminders, smartGuess, lockCfg: () => lockCfg(), cycleInfo, dueNow, firstSpendable, inflNow, inflSummary, sanitizeImport, uiConfirm, uiPrompt, transactionsToCsv, parseCsvText, detectBankPreset, mapCsvRows, buildCategorySplitTxns, buildKkbSplitTxns, acctCurrency, toPhp, calcPromoAlerts, recordPriceSnapshot, historicalInvestDelta, calcEmergencyRunway, calcDebtPayoff
 };
 
 /* ---------- amounts get thousands separators as you type ---------- */
@@ -5042,7 +5229,11 @@ goalsHtml = function(){
   const monthlyOf = a => state.plan.filter(p => p.accountId === a.id).reduce((s,p) => s + Number(p.amount), 0);
   const end = accts.reduce((s,a) => s + project(a, R[a.id].value, monthlyOf(a), months), 0);
   const cards = (state.goals||[]).map(goalCardHtml).join("");
-  return `<div class="section" style="margin-top:0"><div class="section-h"><h2>Your goals</h2><button class="link" data-goal-add>Add goal</button></div>
+  const hasDebt = activeDebtsList().length > 0;
+  const payoffSec = hasDebt ? `<div class="section"><div class="section-h"><h2>Debt payoff</h2></div><div class="runway-card"><div class="s" style="font-size:.86rem;color:var(--text-2);margin-bottom:8px">Compare Avalanche (lowest interest) vs Snowball (fastest wins) for your active balances.</div><button type="button" class="btn primary" data-payoff>Open debt payoff plan</button></div></div>` : "";
+  return `<div class="section" style="margin-top:0"><div class="section-h"><h2>Emergency runway</h2></div>${runwayCardHtml()}</div>
+    ${payoffSec}
+    <div class="section"><div class="section-h"><h2>Your goals</h2><button class="link" data-goal-add>Add goal</button></div>
       ${cards || `<div class="empty">A goal gives your saving a purpose, like an emergency fund or business capital. Pitaka works out how much to save each month.<div class="btns"><button class="btn primary" data-goal-add>Set your first goal</button></div></div>`}</div>
     <div class="section"><div class="section-h"><h2>Where you’ll be</h2></div><button class="proj-chart" data-fplan style="width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer"><div class="k" style="font-size:.8rem;color:var(--text-2)">In ${hz} year${hz>1?"s":""}, if you follow your plan</div><div class="proj-big">≈ ${esc(peso(end,0))}</div><div class="s" style="font-size:.82rem;color:var(--text-2)">An estimate, not a promise. Tap to change the years and expected returns.</div></button></div>`;
 };

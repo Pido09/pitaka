@@ -1593,3 +1593,22 @@ label.btn:focus-within{outline:2px solid var(--focus);outline-offset:2px}
 .ci-row .s{font-size:.78rem;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ci-row .amt{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 @media (max-width:380px){.ci-map{grid-template-columns:1fr}.split-row{grid-template-columns:1fr .8fr auto}}
+
+/* Phase 3: Emergency runway & Debt payoff planner */
+.runway-card{background:var(--surface);border:var(--hair);border-radius:var(--r-md);padding:14px 16px;box-shadow:var(--sh-1)}
+.runway-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.runway-big{font-size:1.45rem;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.runway-badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:.74rem;font-weight:700}
+.runway-badge.critical{background:color-mix(in oklch,var(--neg) 14%,transparent);color:var(--neg)}
+.runway-badge.building{background:color-mix(in oklch,var(--interest) 16%,transparent);color:var(--interest)}
+.runway-badge.solid{background:color-mix(in oklch,var(--brand) 14%,transparent);color:var(--brand)}
+.runway-badge.strong{background:color-mix(in oklch,var(--pos) 16%,transparent);color:var(--pos)}
+.runway-badge.nodata{background:var(--surface-2);color:var(--text-2)}
+.po-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:var(--s-3)}
+.po-card{background:var(--surface-2);border:var(--hair);border-radius:var(--r-md);padding:12px 14px;min-width:0}
+.po-card.po-win{border-color:var(--brand);background:color-mix(in oklch,var(--brand) 8%,var(--surface))}
+.po-card h4{margin:0 0 6px;font-size:.95rem;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.po-card .po-big{font-size:1.25rem;font-weight:800;font-variant-numeric:tabular-nums;margin-bottom:4px}
+.po-card .po-meta{font-size:.82rem;color:var(--text-2);line-height:1.4}
+.po-order{margin:8px 0 0;padding-left:18px;font-size:.8rem;color:var(--text-2)}
+@media (max-width:480px){.po-grid{grid-template-columns:1fr}}

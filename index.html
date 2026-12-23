@@ -90,6 +90,7 @@
     <div class="section"><div class="section-h"><h2>Category trends</h2></div><div id="cat-trends"></div></div>
     <div class="section"><div class="section-h"><h2>Monthly plan</h2><button type="button" class="link" id="edit-plan">Edit plan</button></div><div id="plan-list"></div></div>
     <div class="section"><div class="section-h"><h2>What you own and owe</h2></div><div id="balsheet"></div></div>
+    <div class="section"><div class="section-h"><h2>Emergency runway</h2></div><div id="runway-sum"></div></div>
     <div class="section"><div class="section-h"><h2>Cards and PayLater</h2></div><div id="cards-sum"></div></div>
     <div class="section"><div class="section-h"><h2>Lent and borrowed</h2></div><div id="loans-sum"></div></div>
     <div class="section"><div class="section-h"><h2>Interest earned</h2></div><div id="int-sum"></div></div>
@@ -161,7 +162,7 @@
   <form class="sheet" method="dialog" id="trade-form" novalidate>
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-h"><h3 id="tr-title">Record a buy</h3><button type="button" class="x" data-close aria-label="Close"><span data-icon="x"></span></button></div>
-    <div class="seg" role="group" aria-label="Buy or sell" id="tr-seg"><button type="button" data-side="buy" aria-pressed="true">Buy</button><button type="button" data-side="sell" aria-pressed="false">Sell</button></div>
+    <div class="seg" role="group" aria-label="Buy, sell, or dividend" id="tr-seg"><button type="button" data-side="buy" aria-pressed="true">Buy</button><button type="button" data-side="sell" aria-pressed="false">Sell</button><button type="button" data-side="dividend" aria-pressed="false">Dividend</button></div>
     <label for="tr-acct" style="margin-top:0">Where</label>
     <select id="tr-acct"></select>
     <p class="hint">One account can hold many coins or ETFs. Add a new place, like Maya Crypto, from Accounts.</p>
@@ -177,7 +178,7 @@
       <select id="tr-cur"><option value="USD">US dollars (GoTrade, US stocks)</option><option value="PHP">Pesos (Coins.ph, PSE)</option></select>
     </div>
     <div class="two">
-      <div><label for="tr-units">Units</label><input id="tr-units" inputmode="decimal" data-noformat placeholder="e.g. 0.0215"></div>
+      <div id="tr-units-wrap"><label for="tr-units">Units</label><input id="tr-units" inputmode="decimal" data-noformat placeholder="e.g. 0.0215"></div>
       <div><label for="tr-price" id="tr-price-label">Price per unit</label><input id="tr-price" inputmode="decimal" placeholder="0.00"></div>
     </div>
     <div class="two">
@@ -575,6 +576,7 @@
       <div id="t-from-wrap"><label for="t-from" id="t-from-label">Paid from</label><select id="t-from"></select></div>
       <div id="t-to-wrap" hidden><label for="t-to" id="t-to-label">To</label><select id="t-to"></select></div>
     </div>
+    <p class="hint" id="t-fx-hint" hidden></p>
     <div id="t-inst-wrap" hidden>
       <div class="two">
         <div><label for="t-inst">Pay in</label><select id="t-inst"><option value="1">Full, next due date</option><option value="3">3 months</option><option value="6">6 months</option><option value="9">9 months</option><option value="12">12 months</option><option value="24">24 months</option></select></div>
@@ -735,6 +737,12 @@
       </div>
       <p class="hint" id="a-look-hint">Tip: screenshot your bank app’s icon and upload it as the logo.</p></div>
 
+    <div class="fieldset" data-for="cash wallet savings td invest">
+      <label for="a-cur">Currency</label>
+      <select id="a-cur"><option value="PHP">Philippine Peso (₱)</option><option value="USD">US Dollar ($)</option></select>
+      <p class="hint">USD balances convert to ₱ automatically for net worth using the latest USD/PHP rate.</p>
+    </div>
+
     <div class="fieldset" data-for="savings td mp2">
       <div class="two">
         <div><label for="a-rate">Interest (% a year)</label><input id="a-rate" inputmode="decimal"></div>
@@ -743,6 +751,12 @@
       <div data-for="savings"><label for="a-over">Rate above the limit (% a year)</label><input id="a-over" inputmode="decimal" placeholder="Same rate"></div>
       <div data-for="savings"><label for="a-credit">Interest is added</label><select id="a-credit"><option value="daily">Daily, so it earns interest too (Maya, GoTyme, SeaBank)</option><option value="monthly">Monthly, at the end of each month (most banks)</option></select>
         <p class="hint">Check your bank app to see whether interest shows up every day or once a month.</p></div>
+      <div data-for="savings" style="margin-top:var(--s-2)">
+        <label for="a-promomode">Promo rate reminder</label>
+        <select id="a-promomode"><option value="">No promo reminder</option><option value="monthly1">Resets on the 1st of every month (Maya / SeaBank missions)</option><option value="date">Expires on a specific date</option></select>
+        <div id="a-promodate-wrap" hidden><label for="a-promodate">Promo ends on</label><input type="date" id="a-promodate"></div>
+        <div id="a-promobase-wrap" hidden><label for="a-promobase">Base rate after promo (% a year, optional)</label><input id="a-promobase" inputmode="decimal" placeholder="e.g. 3.5"></div>
+      </div>
       <label class="check" data-for="savings td"><input type="checkbox" id="a-tax" checked> Interest is taxed 20%</label>
     </div>
     <div class="fieldset" data-for="td"><div class="two">
@@ -832,6 +846,19 @@
     </div>
     <div class="err" id="ci-err" role="alert"></div>
     <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary" id="ci-go" disabled>Import 0 records</button></div>
+  </form>
+</dialog>
+
+<!-- Debt payoff planner -->
+<dialog id="d-payoff" aria-labelledby="po-title">
+  <form class="sheet" method="dialog" id="po-form" novalidate>
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-h"><h3 id="po-title">Debt payoff planner</h3><button type="button" class="x" data-close aria-label="Close"><span data-icon="x"></span></button></div>
+    <p class="hint" style="margin-top:0">Compare paying highest-interest first (Avalanche) vs smallest balance first (Snowball). Defaults to 3% or ₱500 minimum per debt.</p>
+    <label for="po-extra">Extra monthly payment (₱)</label>
+    <input id="po-extra" inputmode="decimal" placeholder="0" value="0">
+    <div id="po-body"></div>
+    <div class="sheet-foot"><button type="button" class="btn primary" data-close>Done</button></div>
   </form>
 </dialog>
 

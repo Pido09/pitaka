@@ -181,4 +181,71 @@ assert.equal(singleMapped[0].type, "income");
 assert.equal(singleMapped[1].type, "expense");
 assert.equal(singleMapped[1].category, "Health");
 
-console.log("ALL Phase 1 + 2 unit tests PASSED!");
+// Phase 3: finance.js tests
+import {
+  acctCurrency, toPhp, calcPromoAlerts, recordPriceSnapshot,
+  historicalInvestDelta, calcEmergencyRunway, calcDebtPayoff
+} from "../js/finance.js";
+
+assert.equal(acctCurrency({}), "PHP");
+assert.equal(acctCurrency({ currency: "USD" }), "USD");
+assert.equal(toPhp(100, "USD", 56.5), 5650);
+assert.equal(toPhp(100, "USD", 0), 5800);
+assert.equal(toPhp(250, "PHP", 56.5), 250);
+
+// Promo alerts: monthly1 & date
+const promoAccts = [
+  { id: "m1", name: "Maya Promo", kind: "savings", promoMode: "monthly1", promoBase: 3.5 },
+  { id: "d1", name: "CIMB Promo", kind: "savings", promoMode: "date", promoDate: "2026-12-23", promoBase: 2.6 }
+];
+assert.equal(calcPromoAlerts(promoAccts, "2026-12-01")[0].severity, "warn");
+assert.equal(calcPromoAlerts(promoAccts, "2026-12-04")[0].severity, "info");
+assert.equal(calcPromoAlerts([promoAccts[0]], "2026-12-10").length, 0);
+assert.equal(calcPromoAlerts([promoAccts[1]], "2026-12-25")[0].severity, "late");
+assert.equal(calcPromoAlerts([promoAccts[1]], "2026-12-23")[0].severity, "late");
+assert.equal(calcPromoAlerts([promoAccts[1]], "2026-12-21")[0].severity, "warn");
+assert.equal(calcPromoAlerts([promoAccts[1]], "2026-12-13")[0].severity, "info");
+assert.equal(calcPromoAlerts([promoAccts[1]], "2026-12-31").length, 0);
+assert.equal(calcPromoAlerts([promoAccts[1]], "2026-12-03").length, 0);
+
+// Price snapshots & 400-day cap
+const snapState = { accounts: [{ id: "inv1", kind: "invest" }, { id: "sav1", kind: "savings" }], priceHistory: {} };
+for (let i = 0; i < 405; i++) {
+  const dt = new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10);
+  snapState.priceHistory[dt] = { inv1: 100 + i };
+}
+const snapCount = recordPriceSnapshot(snapState, { res: { inv1: { holdings: [{}], value: 55000 }, sav1: { value: 10000 } } }, "2026-12-23");
+assert.equal(snapCount, 1);
+assert.equal(Object.keys(snapState.priceHistory).length, 400);
+assert.equal(snapState.priceHistory["2026-12-23"].inv1, 55000);
+assert.equal(snapState.priceHistory["2026-12-23"].sav1, undefined);
+assert.equal(historicalInvestDelta({ priceHistory: { "2026-12-01": { inv1: 1200 }, "2026-12-10": { inv1: 1500 } } }, "inv1", "2026-12-08", 1000), 200);
+assert.equal(historicalInvestDelta({ priceHistory: { "2026-12-10": { inv1: 1500 } } }, "inv1", "2026-12-08", 1000), 0);
+
+// Emergency runway
+const rwState = {
+  accounts: [
+    { id: "c", kind: "cash" }, { id: "w", kind: "wallet" }, { id: "s", kind: "savings" },
+    { id: "i", kind: "invest" }, { id: "m", kind: "mp2" }, { id: "d", kind: "credit" }
+  ]
+};
+const rwCalc = amt => ({ res: { c: { value: amt }, w: { value: 0 }, s: { value: 0 }, i: { value: 999999 }, m: { value: 999999 }, d: { value: -50000 } } });
+assert.equal(calcEmergencyRunway(rwState, rwCalc(10000), 0).status, "nodata");
+assert.equal(calcEmergencyRunway(rwState, rwCalc(5000), 10000).status, "critical");
+assert.equal(calcEmergencyRunway(rwState, rwCalc(20000), 10000).status, "building");
+assert.equal(calcEmergencyRunway(rwState, rwCalc(40000), 10000).status, "solid");
+assert.equal(calcEmergencyRunway(rwState, rwCalc(60000), 10000).status, "strong");
+
+// Debt payoff planner (Avalanche vs Snowball + stalled)
+const debts = [
+  { id: "low", name: "Small Low Rate", balance: 10000, mrate: 1, minPay: 1000 },
+  { id: "high", name: "Big High Rate", balance: 50000, mrate: 3.5, minPay: 2000 }
+];
+const poBase = calcDebtPayoff(debts, 0);
+const poExtra = calcDebtPayoff(debts, 2000);
+assert.ok(poExtra.interestSaved > 0, "Avalanche should save interest vs Snowball when extra > 0");
+assert.ok(poExtra.avalanche.months < poBase.avalanche.months, "Extra payment should cut payoff months");
+const stalled = calcDebtPayoff([{ id: "bad", name: "Huge", balance: 100000, mrate: 5, minPay: 1000 }], 0);
+assert.equal(stalled.avalanche.stalled, true);
+
+console.log("ALL Phase 1 + 2 + 3 unit tests PASSED!");
