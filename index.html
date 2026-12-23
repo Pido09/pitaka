@@ -517,6 +517,7 @@
     <section class="set-group" aria-labelledby="sg-data"><h4 id="sg-data">Your data</h4><div class="set-card">
       <div class="set-row"><div><div class="t">Back up</div><div class="s">Save everything as a file</div></div><button type="button" class="btn" id="st-export">Save backup</button></div>
       <div class="set-row"><div><div class="t">Export CSV</div><div class="s">Spreadsheet-ready list of transactions</div></div><button type="button" class="btn" id="st-export-csv">Export CSV</button></div>
+      <div class="set-row"><div><div class="t">Import CSV</div><div class="s">GCash, Maya, BPI, UnionBank, BDO or custom CSV</div></div><button type="button" class="btn" id="st-import-csv-btn">Import CSV</button></div>
       <div class="set-row"><div><div class="t">Restore</div><div class="s">Load a backup file</div></div><label class="btn" style="margin:0;color:var(--text);font-size:.9rem;display:inline-flex;align-items:center;cursor:pointer">Choose file<input type="file" id="st-import" accept="application/json,.json" class="sr"></label></div>
       <div class="set-row"><div><div class="t">Start over</div><div class="s">Erase all accounts and transactions</div></div><button type="button" class="btn danger" id="st-reset">Erase</button></div>
     </div></section>
@@ -544,6 +545,32 @@
     <div class="calc-result" id="t-amt-res" aria-live="polite"></div>
     <div class="calc-pad" id="t-amt-pad" hidden></div>
     <div id="t-cat-wrap"><label id="t-cat-label">Category</label><div class="catgrid" id="t-cats" role="group" aria-labelledby="t-cat-label"></div></div>
+    <div id="t-split-wrap" hidden>
+      <div class="seg compact" role="group" aria-label="Split mode" id="t-split-mode" style="margin-top:var(--s-3)">
+        <button type="button" data-sm="single" aria-pressed="true">Single</button>
+        <button type="button" data-sm="cats" aria-pressed="false">Split categories</button>
+        <button type="button" data-sm="kkb" aria-pressed="false">Split (KKB)</button>
+      </div>
+      <div id="t-split-cats" class="split-panel" hidden>
+        <div id="t-split-rows"></div>
+        <div class="split-foot"><button type="button" class="btn sm" id="t-split-add">+ Add line</button><span class="hint" id="t-split-rem" style="margin:0"></span></div>
+      </div>
+      <div id="t-split-kkb" class="split-panel" hidden>
+        <label style="margin-top:0">People splitting</label>
+        <div class="chips" id="t-kkb-ppl" role="group" aria-label="Number of people" style="margin-bottom:var(--s-2)">
+          <button type="button" class="chip" data-ppl="2" aria-pressed="true">2</button>
+          <button type="button" class="chip" data-ppl="3" aria-pressed="false">3</button>
+          <button type="button" class="chip" data-ppl="4" aria-pressed="false">4</button>
+          <button type="button" class="chip" data-ppl="custom" aria-pressed="false">Custom</button>
+        </div>
+        <div class="two">
+          <div><label for="t-kkb-mine">Your share (₱)</label><input id="t-kkb-mine" inputmode="decimal" placeholder="0.00"></div>
+          <div><label for="t-kkb-lent">Who owes the rest</label><select id="t-kkb-lent"></select></div>
+        </div>
+        <div id="t-kkb-new-wrap" hidden><label for="t-kkb-person">Friend’s name</label><input id="t-kkb-person" placeholder="e.g. Carlo"></div>
+        <p class="hint" id="t-kkb-prev" style="margin-top:var(--s-2)"></p>
+      </div>
+    </div>
     <div class="two">
       <div id="t-from-wrap"><label for="t-from" id="t-from-label">Paid from</label><select id="t-from"></select></div>
       <div id="t-to-wrap" hidden><label for="t-to" id="t-to-label">To</label><select id="t-to"></select></div>
@@ -773,6 +800,38 @@
     <div id="p-rows"></div>
     <button type="button" class="btn" id="p-add" style="margin-top:var(--s-3)">Add line</button>
     <div class="sheet-foot"><button type="submit" class="btn primary">Save plan</button></div>
+  </form>
+</dialog>
+
+<!-- Bank / E-Wallet CSV Importer -->
+<dialog id="d-csvimport" aria-labelledby="ci-title">
+  <form class="sheet" method="dialog" id="ci-form" novalidate>
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-h"><h3 id="ci-title">Import CSV statement</h3><button type="button" class="x" data-close aria-label="Close"><span data-icon="x"></span></button></div>
+    <p class="hint" style="margin-top:0">Everything stays on this phone. Supports GCash, Maya, BPI, UnionBank, BDO, Pitaka CSV, or custom columns.</p>
+    <div class="btns" style="align-items:center">
+      <label class="btn" style="margin:0;color:var(--text);font-size:.9rem;display:inline-flex;align-items:center;cursor:pointer">Choose CSV file<input type="file" id="ci-file" accept=".csv,text/csv,text/plain" class="sr"></label>
+      <span class="tag" id="ci-preset" hidden></span>
+    </div>
+    <div id="ci-body" hidden>
+      <label for="ci-acct">Import into account</label>
+      <select id="ci-acct"></select>
+      <details style="margin-top:var(--s-3)">
+        <summary style="cursor:pointer;font-weight:600;color:var(--brand);font-size:.88rem">Column mapping</summary>
+        <div class="ci-map">
+          <div><label for="ci-col-date">Date column</label><select id="ci-col-date"></select></div>
+          <div><label for="ci-col-desc">Description / Note</label><select id="ci-col-desc"></select></div>
+          <div><label for="ci-col-amt">Single Amount</label><select id="ci-col-amt"></select></div>
+          <div><label for="ci-col-type">Type (Dr/Cr)</label><select id="ci-col-type"></select></div>
+          <div><label for="ci-col-debit">Debit (Outflow)</label><select id="ci-col-debit"></select></div>
+          <div><label for="ci-col-credit">Credit (Inflow)</label><select id="ci-col-credit"></select></div>
+        </div>
+      </details>
+      <p class="hint" id="ci-summary" aria-live="polite" style="margin-top:var(--s-3)"></p>
+      <div class="ci-list" id="ci-list"></div>
+    </div>
+    <div class="err" id="ci-err" role="alert"></div>
+    <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary" id="ci-go" disabled>Import 0 records</button></div>
   </form>
 </dialog>
 

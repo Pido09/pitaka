@@ -314,7 +314,9 @@ const tests = {
     await page.fill("#ls-pin", "4829"); await page.click("#ls-save"); await page.waitForTimeout(400);
     if (await page.isVisible("#ls-bio-no")) await page.click("#ls-bio-no");
     await page.waitForTimeout(300);
+    if (await page.evaluate(() => document.querySelector("#d-settings")?.open)) { await page.click('#d-settings [data-close]'); await page.waitForTimeout(250); }
     await page.click("#fab"); await page.waitForTimeout(250);
+    if (!(await page.evaluate(() => document.querySelector("#d-txn")?.open))) throw new Error("#d-txn did not open before reload");
     await page.reload(); await page.waitForTimeout(800);
     const state = await page.evaluate(() => ({
       locked: !document.querySelector("#lock").hidden,
@@ -375,6 +377,86 @@ const tests = {
     if (!modalOpen) throw new Error("custom #d-modal did not open for Settings -> Erase");
     await page.click("#md-cancel"); await page.waitForTimeout(200);
     await ctx.close();
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "split categories and KKB split save linked transactions with Undo"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    const baseCount = (await lsState(page)).txns.length;
+    const baseAccts = (await lsState(page)).accounts.length;
+    // Split categories
+    await page.click("#fab"); await page.waitForTimeout(300);
+    await page.fill("#t-amt", "1000");
+    await page.click('#t-from-wrap .apick [data-id="gc"]');
+    await page.click('#t-split-mode [data-sm="cats"]'); await page.waitForTimeout(200);
+    const rowSum = await page.evaluate(() => [...document.querySelectorAll("#t-split-rows [data-samt]")].reduce((s, i) => s + Number(i.value.replace(/,/g, "")), 0));
+    if (Math.abs(rowSum - 1000) > 0.01) throw new Error(`split lines expected 1000, got ${rowSum}`);
+    await page.click('#txn-form button[type=submit]'); await page.waitForTimeout(400);
+    const afterSplit = (await lsState(page)).txns;
+    if (afterSplit.length !== baseCount + 2) throw new Error(`expected +2 split txns, got ${afterSplit.length - baseCount}`);
+    const addedSplit = afterSplit.slice(baseCount);
+    if (!addedSplit[0].splitGroup || addedSplit[0].splitGroup !== addedSplit[1].splitGroup) throw new Error("split txns missing matching splitGroup");
+    if (Math.abs(addedSplit[0].amount + addedSplit[1].amount - 1000) > 0.01) throw new Error("split amounts do not sum to 1000");
+    await page.click("#toast-undo"); await page.waitForTimeout(300);
+    if ((await lsState(page)).txns.length !== baseCount) throw new Error("split undo did not restore txn count");
+    // KKB split auto-creating a Lent account
+    await page.click("#fab"); await page.waitForTimeout(300);
+    await page.fill("#t-amt", "600");
+    await page.click('#t-from-wrap .apick [data-id="gc"]');
+    await page.click('#t-split-mode [data-sm="kkb"]'); await page.waitForTimeout(200);
+    await page.click('#t-kkb-ppl [data-ppl="3"]');
+    await page.selectOption("#t-kkb-lent", "__new");
+    await page.fill("#t-kkb-person", "Carlo");
+    await page.click('#txn-form button[type=submit]'); await page.waitForTimeout(400);
+    const afterKkb = await lsState(page);
+    const lent = afterKkb.accounts.find(a => a.kind === "lent" && a.name === "Lent to Carlo");
+    if (!lent) throw new Error("KKB did not create Lent to Carlo account");
+    const addedKkb = afterKkb.txns.slice(baseCount);
+    if (addedKkb.length !== 2) throw new Error(`expected +2 KKB txns, got ${addedKkb.length}`);
+    const exp = addedKkb.find(t => t.type === "expense"), tr = addedKkb.find(t => t.type === "transfer");
+    if (!exp || exp.amount !== 200 || !tr || tr.amount !== 400 || tr.to !== lent.id || exp.splitGroup !== tr.splitGroup) {
+      throw new Error(`bad KKB txns: ${JSON.stringify(addedKkb)}`);
+    }
+    await page.click("#toast-undo"); await page.waitForTimeout(300);
+    const undoneKkb = await lsState(page);
+    await ctx.close();
+    if (undoneKkb.txns.length !== baseCount || undoneKkb.accounts.length !== baseAccts) {
+      throw new Error(`KKB undo failed: txns=${undoneKkb.txns.length}/${baseCount} accts=${undoneKkb.accounts.length}/${baseAccts}`);
+    }
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "CSV importer detects bank preset, skips duplicates, and imports with Undo"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    const dup = await page.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem("pitaka-state-v1"));
+      return s.txns.find(t => t.type === "expense" && t.from === "gc");
+    });
+    const baseCount = (await lsState(page)).txns.length;
+    const csvBuf = Buffer.from([
+      "Date and Time,Description,Reference No.,Debit,Credit",
+      `${dup.date} 09:00,Existing match,R1,${dup.amount.toFixed(2)},`,
+      "2026-12-20 11:30,Jollibee BGC,R2,245.50,",
+      "2026-12-21 15:00,Company Payroll,R3,,15000.00"
+    ].join("\r\n"), "utf8");
+    await page.click("#menu-btn"); await page.waitForTimeout(250);
+    await page.click('#drawer [data-dr="settings"]'); await page.waitForTimeout(300);
+    await page.click("#st-import-csv-btn"); await page.waitForTimeout(250);
+    await page.selectOption("#ci-acct", "gc");
+    await page.setInputFiles("#ci-file", { name: "gcash.csv", mimeType: "text/csv", buffer: csvBuf });
+    await page.waitForTimeout(300);
+    await page.selectOption("#ci-acct", "gc"); await page.waitForTimeout(200);
+    const preset = await page.textContent("#ci-preset");
+    const summary = await page.textContent("#ci-summary");
+    if (!preset.includes("GCash")) throw new Error(`expected GCash preset, got ${preset}`);
+    if (!summary.includes("2 new") || !summary.includes("1 duplicate")) throw new Error(`bad summary: ${summary}`);
+    await page.click("#ci-go"); await page.waitForTimeout(400);
+    const afterImport = (await lsState(page)).txns;
+    if (afterImport.length !== baseCount + 2) throw new Error(`expected +2 imported txns, got ${afterImport.length - baseCount}`);
+    await page.click("#toast-undo"); await page.waitForTimeout(300);
+    const afterUndo = (await lsState(page)).txns;
+    await ctx.close();
+    if (afterUndo.length !== baseCount) throw new Error(`CSV import undo failed: ${afterUndo.length} != ${baseCount}`);
     if (errors.length) throw new Error(errors.join(" | "));
   }
 };

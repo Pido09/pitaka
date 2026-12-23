@@ -5,7 +5,9 @@ import {
   m2, evalExpr, isExpr, groupDigits
 } from "./js/utils.js";
 import { uiConfirm, uiPrompt } from "./js/modals.js";
-import { transactionsToCsv } from "./js/csv.js";
+import { transactionsToCsv, parseCsvText, detectBankPreset, mapCsvRows } from "./js/csv.js";
+import { consumeSharedReceipt } from "./js/share.js";
+import { calcEqualShare, validateCategorySplit, buildCategorySplitTxns, buildKkbSplitTxns } from "./js/splits.js";
 
 (() => {
 "use strict";
@@ -1129,7 +1131,106 @@ function openDetail(id){
 }
 
 /* ---------- transaction sheet ---------- */
-let ttype = "expense", tcat = "Food", editingTx = null;
+let ttype = "expense", tcat = "Food", editingTx = null, splitMode = "single", splitRows = [], kkbPeople = "2";
+function setSplitMode(mode){
+  splitMode = mode;
+  $$("#t-split-mode button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sm === mode)));
+  $("#t-cat-wrap").hidden = ttype === "transfer" || mode === "cats";
+  $("#t-split-cats").hidden = mode !== "cats";
+  $("#t-split-kkb").hidden = mode !== "kkb";
+  if (mode === "cats"){
+    if (!splitRows.length){
+      const total = num($("#t-amt").value) || 0;
+      const half = total > 0 ? m2(total / 2) : 0;
+      const c2 = state.categories.find(c => c.type === "expense" && c.name !== tcat)?.name || "Other";
+      splitRows = [{category:tcat, amount:half}, {category:c2, amount: total > 0 ? m2(total - half) : 0}];
+    }
+    renderSplitRows();
+  } else if (mode === "kkb"){
+    renderKkbUI();
+  }
+  syncInst();
+}
+function renderSplitRows(){
+  const cats = state.categories.filter(c => c.type === "expense");
+  $("#t-split-rows").innerHTML = splitRows.map((r, i) => `<div class="split-row" data-si="${i}">
+    <select data-scat aria-label="Split category ${i+1}">${cats.map(c => `<option${c.name===r.category?" selected":""}>${esc(c.name)}</option>`).join("")}</select>
+    <input data-samt inputmode="decimal" value="${r.amount ? Number(r.amount).toFixed(2) : ""}" placeholder="0.00" aria-label="Split amount ${i+1}">
+    <button type="button" class="x" data-sdel="${i}" aria-label="Remove split line"${splitRows.length<=2?" disabled":""}>${icon("x")}</button>
+  </div>`).join("");
+  updateSplitHint();
+}
+function updateSplitHint(){
+  if (splitMode !== "cats") return;
+  const total = num($("#t-amt").value) || 0;
+  const sum = m2(splitRows.reduce((a, r) => a + (Number(r.amount)||0), 0));
+  const rem = m2(total - sum);
+  const el = $("#t-split-rem");
+  if (!total) el.textContent = `Split total: ${peso(sum)}`;
+  else if (Math.abs(rem) < 0.01) el.textContent = `Balanced: ${peso(sum)}`;
+  else el.textContent = rem > 0 ? `${peso(rem)} left to assign` : `${peso(-rem)} over total`;
+}
+function renderKkbUI(){
+  const lents = state.accounts.filter(a => a.kind === "lent");
+  const cur = $("#t-kkb-lent").value;
+  $("#t-kkb-lent").innerHTML = lents.map(a => `<option value="${a.id}">${esc(a.person || a.name)}</option>`).join("") + `<option value="__new">New person…</option>`;
+  if (cur && [...$("#t-kkb-lent").options].some(o => o.value === cur)) $("#t-kkb-lent").value = cur;
+  else $("#t-kkb-lent").value = lents[0]?.id || "__new";
+  $("#t-kkb-new-wrap").hidden = $("#t-kkb-lent").value !== "__new";
+  if (kkbPeople !== "custom"){
+    const total = num($("#t-amt").value) || 0;
+    if (total > 0) $("#t-kkb-mine").value = calcEqualShare(total, Number(kkbPeople)).toFixed(2);
+  }
+  updateKkbHint();
+}
+function updateKkbHint(){
+  if (splitMode !== "kkb") return;
+  const total = num($("#t-amt").value) || 0;
+  const mine = num($("#t-kkb-mine").value) || 0;
+  const rest = m2(total - mine);
+  const sel = $("#t-kkb-lent").value;
+  const who = sel === "__new" ? ($("#t-kkb-person").value.trim() || "friend") : (acctById(sel)?.person || acctById(sel)?.name || "friend");
+  $("#t-kkb-prev").textContent = total > 0 && mine > 0 && rest > 0 ? `Your expense: ${peso(mine)} · Lent to ${who}: ${peso(rest)}` : "Enter total bill and your share.";
+}
+$("#t-split-mode")?.addEventListener("click", e => { const b = e.target.closest("[data-sm]"); if (b) setSplitMode(b.dataset.sm); });
+$("#t-split-add")?.addEventListener("click", () => {
+  const cats = state.categories.filter(c => c.type === "expense");
+  splitRows.push({category: cats[splitRows.length % cats.length]?.name || "Other", amount: 0});
+  renderSplitRows();
+});
+$("#t-split-rows")?.addEventListener("input", e => {
+  const row = e.target.closest("[data-si]"); if (!row) return;
+  const r = splitRows[+row.dataset.si]; if (!r) return;
+  if (e.target.matches("[data-scat]")) r.category = e.target.value;
+  if (e.target.matches("[data-samt]")) r.amount = num(e.target.value) || 0;
+  updateSplitHint();
+});
+$("#t-split-rows")?.addEventListener("change", e => {
+  const row = e.target.closest("[data-si]"); if (!row) return;
+  const r = splitRows[+row.dataset.si]; if (!r) return;
+  if (e.target.matches("[data-scat]")) r.category = e.target.value;
+});
+$("#t-split-rows")?.addEventListener("click", e => {
+  const b = e.target.closest("[data-sdel]"); if (!b || splitRows.length <= 2) return;
+  splitRows.splice(+b.dataset.sdel, 1); renderSplitRows();
+});
+$("#t-kkb-ppl")?.addEventListener("click", e => {
+  const b = e.target.closest("[data-ppl]"); if (!b) return;
+  kkbPeople = b.dataset.ppl;
+  $$("#t-kkb-ppl .chip").forEach(c => c.setAttribute("aria-pressed", String(c === b)));
+  if (kkbPeople !== "custom"){
+    const total = num($("#t-amt").value) || 0;
+    if (total > 0) $("#t-kkb-mine").value = calcEqualShare(total, Number(kkbPeople)).toFixed(2);
+  }
+  updateKkbHint();
+});
+$("#t-kkb-mine")?.addEventListener("input", () => {
+  kkbPeople = "custom";
+  $$("#t-kkb-ppl .chip").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.ppl === "custom")));
+  updateKkbHint();
+});
+$("#t-kkb-lent")?.addEventListener("change", () => { $("#t-kkb-new-wrap").hidden = $("#t-kkb-lent").value !== "__new"; updateKkbHint(); });
+$("#t-kkb-person")?.addEventListener("input", updateKkbHint);
 function acctOptions(sel, exclude){ return GROUPS.map(g => { const l = state.accounts.filter(a=>KIND[a.kind].group===g && a.id!==exclude); return l.length?`<optgroup label="${esc(g)}">${l.map(a=>`<option value="${a.id}"${a.id===sel?" selected":""}>${esc(a.name)}</option>`).join("")}</optgroup>`:""; }).join(""); }
 function renderCats(){
   const list = state.categories.filter(c=>c.type===(ttype==="income"?"income":"expense"));
@@ -1160,7 +1261,11 @@ $("#t-astpl").onchange = () => { $("#t-tplname-wrap").hidden = !$("#t-astpl").ch
 function setType(t){
   ttype = t;
   $$("#t-seg button").forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.type===t)));
-  $("#t-from-wrap").hidden = t==="income"; $("#t-to-wrap").hidden = t==="expense"; $("#t-cat-wrap").hidden = t==="transfer";
+  $("#t-from-wrap").hidden = t==="income"; $("#t-to-wrap").hidden = t==="expense";
+  const showSplit = t === "expense" && !editingTx;
+  if ($("#t-split-wrap")) $("#t-split-wrap").hidden = !showSplit;
+  if (!showSplit) { splitMode = "single"; if ($("#t-split-cats")) $("#t-split-cats").hidden = true; if ($("#t-split-kkb")) $("#t-split-kkb").hidden = true; }
+  $("#t-cat-wrap").hidden = t==="transfer" || (showSplit && splitMode==="cats");
   $("#t-from-label").textContent = t==="transfer" ? "From" : "Paid from";
   $("#t-to-label").textContent = t==="transfer" ? "To" : "Received in";
   $("#t-to-wrap").style.gridColumn = t==="income" ? "1 / -1" : "";
@@ -1169,7 +1274,7 @@ function setType(t){
   renderCats(); renderTplStrip(); syncInst();
 }
 function syncInst(){
-  const a = acctById($("#t-from").value), show = ttype==="expense" && a && isCredit(a) && !(editingTx);
+  const a = acctById($("#t-from").value), show = ttype==="expense" && splitMode==="single" && a && isCredit(a) && !(editingTx);
   $("#t-inst-wrap").hidden = !show; if (!show) return;
   const n = Number($("#t-inst").value); $("#t-fee-wrap").hidden = n<=1;
   const amt = num($("#t-amt").value), fee = num($("#t-fee").value)||0;
@@ -1184,7 +1289,7 @@ $$(".datechips .chip").forEach(c => c.onclick = () => setDate(ymd(new Date(Date.
 $("#t-date").onchange = () => setDate($("#t-date").value || todayStr());
 $$("#t-seg button").forEach(b => b.onclick = () => setType(b.dataset.type));
 $("#t-from").onchange = () => { const a = acctById($("#t-from").value); if (a && a.mrate!=null && a.kind==="paylater") $("#t-fee").value = a.mrate; syncInst(); };
-$("#t-inst").onchange = syncInst; $("#t-amt").oninput = syncInst; $("#t-fee").oninput = syncInst;
+$("#t-inst").onchange = syncInst; $("#t-amt").oninput = () => { syncInst(); if (splitMode==="cats") updateSplitHint(); else if (splitMode==="kkb"){ if (kkbPeople!=="custom"){ const tot = num($("#t-amt").value)||0; if (tot>0) $("#t-kkb-mine").value = calcEqualShare(tot, Number(kkbPeople)).toFixed(2); } updateKkbHint(); } }; $("#t-fee").oninput = syncInst;
 function openTxn(pre={}){
   if (!state.accounts.length){ go("accounts"); openAcct(null); return; }
   editingTx = pre.editId ? state.txns.find(t=>t.id===pre.editId) : null;
@@ -1203,6 +1308,9 @@ function openTxn(pre={}){
   tcat = t?.category || (type==="income" ? "Salary" : "Food");
   $("#t-err").textContent=""; $("#t-inst").value = "1"; $("#t-fee").value = "";
   $("#t-astpl").checked = false; $("#t-tplname-wrap").hidden = true; $("#t-tplname").value = ""; $("#t-astpl-wrap").hidden = !!t;
+  splitRows = []; kkbPeople = "2"; if ($("#t-kkb-person")) $("#t-kkb-person").value = ""; if ($("#t-kkb-mine")) $("#t-kkb-mine").value = "";
+  splitMode = "single"; $$("#t-split-mode button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sm==="single")));
+  $$("#t-kkb-ppl .chip").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.ppl==="2")));
   setDate(t ? t.date : todayStr());
   setType(type);
   openSheet($("#d-txn")); setTimeout(()=>$("#t-amt").focus(),60);
@@ -1236,6 +1344,41 @@ $("#txn-form").onsubmit = e => {
         else { state.txns = state.txns.filter(x => x.id !== f.id); t.inst.feeTxn = null; }
       }
     }
+  }
+  if (!editingTx && ttype === "expense" && splitMode === "cats"){
+    try {
+      const txList = buildCategorySplitTxns({total:amt, rows:splitRows, from:t.from, date, note:t.note, uid});
+      state.txns.push(...txList);
+      window.__txnSaved = true;
+      save(); render(); $("#d-txn").close();
+      toast(`Split ${peso(amt)} across ${txList.length} categories`, () => restore(before, "Split undone"));
+    } catch (ex) { return err(ex.message); }
+    return;
+  }
+  if (!editingTx && ttype === "expense" && splitMode === "kkb"){
+    const myShare = num($("#t-kkb-mine").value);
+    let lentId = $("#t-kkb-lent").value;
+    let person = "";
+    if (lentId === "__new"){
+      person = $("#t-kkb-person").value.trim();
+      if (!person) return err("Enter the name of who owes the rest.");
+      const acct = {id:uid(), name:`Lent to ${person}`, kind:"lent", person, color: COLORS[state.accounts.length % COLORS.length]};
+      state.accounts.push(acct);
+      lentId = acct.id;
+    } else {
+      person = acctById(lentId)?.person || acctById(lentId)?.name || "";
+    }
+    try {
+      const txList = buildKkbSplitTxns({total:amt, myShare, from:t.from, lentAcctId:lentId, category:tcat, date, note:t.note, person, uid});
+      state.txns.push(...txList);
+      window.__txnSaved = true;
+      save(); render(); $("#d-txn").close();
+      toast(`KKB saved: ${peso(myShare)} yours, ${peso(m2(amt - myShare))} owed by ${person}`, () => restore(before, "KKB undone"));
+    } catch (ex) {
+      if ($("#t-kkb-lent").value === "__new") state.accounts = JSON.parse(before).accounts;
+      return err(ex.message);
+    }
+    return;
   }
   if (!editingTx){
     const extra = [];
@@ -1797,6 +1940,93 @@ async function downloadTextFile(filename, data, mime, label){
     catch { toast("Couldn’t save the file on this device."); }
   }
 }
+/* ---------- Phase 2: PH Bank & E-Wallet CSV Importer ---------- */
+let ciParsed = null, ciItems = [];
+function ciFillColSelect(sel, headers, selected){
+  sel.innerHTML = `<option value="-1">None</option>` + headers.map((h, i) => `<option value="${i}"${i===selected?" selected":""}>${esc(h || ("Col " + (i+1)))}</option>`).join("");
+}
+function ciReadMapping(){
+  return {
+    date: Number($("#ci-col-date").value),
+    desc: Number($("#ci-col-desc").value),
+    amount: Number($("#ci-col-amt").value),
+    type: Number($("#ci-col-type").value),
+    debit: Number($("#ci-col-debit").value),
+    credit: Number($("#ci-col-credit").value),
+    category: ciParsed?.preset?.cols?.category ?? -1
+  };
+}
+function ciRenderPreview(){
+  if (!ciParsed) return;
+  const acctId = $("#ci-acct").value;
+  const validCats = state.categories.map(c => c.name);
+  ciItems = mapCsvRows(ciParsed.rows, ciParsed.headers, ciReadMapping(), acctId, state.txns, validCats);
+  const dupCount = ciItems.filter(x => x.dup).length;
+  const newCount = ciItems.length - dupCount;
+  $("#ci-summary").textContent = ciItems.length ? `${newCount} new · ${dupCount} duplicate${dupCount===1?"":"s"} skipped` : "No valid transaction rows found. Check the column mapping above.";
+  $("#ci-list").innerHTML = ciItems.slice(0, 300).map((it, i) => `<label class="ci-row${it.dup?" dup":""}">
+    <input type="checkbox" data-ciidx="${i}"${it.selected?" checked":""}>
+    <span class="body"><span class="t" style="display:block">${esc(it.note || it.category)}</span><span class="s" style="display:block">${esc(it.date)} · ${esc(it.category)}${it.dup?" · duplicate":""}</span></span>
+    <span class="amt ${it.type==="income"?"pos":""}">${it.type==="income"?"+":"−"}${esc(peso(it.amount))}</span>
+  </label>`).join("") + (ciItems.length > 300 ? `<div class="ci-row"><span class="s">and ${ciItems.length - 300} more rows…</span></div>` : "");
+  ciUpdateBtn();
+}
+function ciUpdateBtn(){
+  const n = ciItems.filter(x => x.selected).length;
+  $("#ci-go").disabled = n === 0;
+  $("#ci-go").textContent = `Import ${n} record${n===1?"":"s"}`;
+}
+$("#st-import-csv-btn")?.addEventListener("click", () => {
+  ciParsed = null; ciItems = [];
+  $("#ci-body").hidden = true; $("#ci-preset").hidden = true; $("#ci-err").textContent = "";
+  $("#ci-go").disabled = true; $("#ci-go").textContent = "Import 0 records";
+  $("#ci-acct").innerHTML = acctOptions(firstSpendable()?.id || state.accounts[0]?.id);
+  openSheet($("#d-csvimport"), true);
+});
+$("#ci-file")?.addEventListener("change", async e => {
+  const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
+  $("#ci-err").textContent = "";
+  try {
+    const text = await f.text();
+    const {headers, rows} = parseCsvText(text);
+    if (!headers.length || !rows.length) { $("#ci-err").textContent = "That CSV file looks empty."; return; }
+    const det = detectBankPreset(headers);
+    ciParsed = {headers, rows, preset: det};
+    $("#ci-preset").textContent = `Detected: ${det.preset}`;
+    $("#ci-preset").hidden = false;
+    ciFillColSelect($("#ci-col-date"), headers, det.cols.date);
+    ciFillColSelect($("#ci-col-desc"), headers, det.cols.desc);
+    ciFillColSelect($("#ci-col-amt"), headers, det.cols.amount);
+    ciFillColSelect($("#ci-col-type"), headers, det.cols.type);
+    ciFillColSelect($("#ci-col-debit"), headers, det.cols.debit);
+    ciFillColSelect($("#ci-col-credit"), headers, det.cols.credit);
+    $("#ci-body").hidden = false;
+    ciRenderPreview();
+  } catch { $("#ci-err").textContent = "Couldn’t read that CSV file."; }
+});
+["ci-acct","ci-col-date","ci-col-desc","ci-col-amt","ci-col-type","ci-col-debit","ci-col-credit"].forEach(id => {
+  $("#"+id)?.addEventListener("change", ciRenderPreview);
+});
+$("#ci-list")?.addEventListener("change", e => {
+  const cb = e.target.closest("[data-ciidx]"); if (!cb) return;
+  ciItems[+cb.dataset.ciidx].selected = cb.checked;
+  ciUpdateBtn();
+});
+$("#ci-form")?.addEventListener("submit", e => {
+  e.preventDefault();
+  const picks = ciItems.filter(x => x.selected);
+  if (!picks.length) return;
+  const before = snapshot();
+  const baseTs = Date.now();
+  picks.forEach((it, i) => {
+    const rec = {id:uid(), ts:baseTs+i, type:it.type, amount:it.amount, date:it.date, category:it.category, note:it.note};
+    if (it.type === "expense") rec.from = it.from; else rec.to = it.to;
+    state.txns.push(rec);
+  });
+  save(); render(); $("#d-csvimport").close();
+  toast(`Imported ${picks.length} record${picks.length===1?"":"s"}`, () => restore(before, "CSV import undone"));
+});
+
 $("#st-export-csv")?.addEventListener("click", () => {
   const csv = transactionsToCsv(state.txns, state.accounts);
   downloadTextFile(`pitaka-transactions-${todayStr()}.csv`, csv, "text/csv;charset=utf-8", `Exported ${state.txns.length} transactions to CSV`);
@@ -3708,7 +3938,7 @@ $("#st-fx").onchange = () => setPref("fx", $("#st-fx").value);
 
 /* ---------- test hook (only with ?test in the address) ---------- */
 if (/[?&]test\b/.test(location.search)) window.__pitaka = {
-  get state(){ return state; }, set state(v){ state = v; }, compute:() => compute(), evalExpr, occDates, processRecurring, recPaid, recSkip, planProgress, normalizeMoney, ensureP17, save, render, go, migrate, defaults, todayStr, parseReceipt, upcomingForReminders, smartGuess, lockCfg: () => lockCfg(), cycleInfo, dueNow, firstSpendable, inflNow, inflSummary, sanitizeImport, uiConfirm, uiPrompt, transactionsToCsv
+  get state(){ return state; }, set state(v){ state = v; }, compute:() => compute(), evalExpr, occDates, processRecurring, recPaid, recSkip, planProgress, normalizeMoney, ensureP17, save, render, go, migrate, defaults, todayStr, parseReceipt, upcomingForReminders, smartGuess, lockCfg: () => lockCfg(), cycleInfo, dueNow, firstSpendable, inflNow, inflSummary, sanitizeImport, uiConfirm, uiPrompt, transactionsToCsv, parseCsvText, detectBankPreset, mapCsvRows, buildCategorySplitTxns, buildKkbSplitTxns
 };
 
 /* ---------- amounts get thousands separators as you type ---------- */
@@ -4050,17 +4280,20 @@ openTxn = function(pre){
 
 /* Home-screen shortcuts (long-press the app icon): ?add=expense|income|transfer, ?go=plan */
 (function shortcutEntry(){
-  const q = new URLSearchParams(location.search), add = q.get("add"), goTo = q.get("go");
-  if (!add && !goTo) return;
-  const run = () => {
+  const q = new URLSearchParams(location.search), add = q.get("add"), goTo = q.get("go"), share = q.get("share");
+  if (!add && !goTo && share !== "receipt") return;
+  const run = async () => {
     if (typeof locked !== "undefined" && locked) { window.__pendingShortcut = run; return; }
     window.__pendingShortcut = null;
+    if (share === "receipt") {
+      const f = await consumeSharedReceipt();
+      if (f) { openTxn({type:"expense"}); window.__scanReceiptFile?.(f); }
+      return;
+    }
     if (goTo && ["home","activity","plan","accounts","summary"].includes(goTo)) go(goTo);
     if (add && ["expense","income","transfer"].includes(add)) openTxn({type:add});
-    // clean the address so a refresh doesn't reopen the form
     try { history.replaceState(null, "", location.pathname + location.hash); } catch {}
   };
-  // wait for the first render and the splash
   setTimeout(run, Math.max(400, 1150 - performance.now()));
 })();
 /* ---------- 2. monthly balance check: make Pitaka match your real accounts ---------- */
@@ -4490,8 +4723,8 @@ function parseReceipt(text){
   const strip = $("#t-tpls"); if (!strip) return;
   strip.insertAdjacentHTML("beforebegin", `<div class="scan-row"><button type="button" class="btn sm" id="t-scan">${icon("receipt")}<span>Scan a receipt</span></button><input type="file" id="t-scan-file" accept="image/*" hidden><span class="scan-status" id="t-scan-status" aria-live="polite"></span></div>`);
   $("#t-scan").onclick = () => $("#t-scan-file").click();
-  $("#t-scan-file").onchange = async e => {
-    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  async function scanReceiptFile(f){
+    if (!f) return;
     const st = $("#t-scan-status"), btn = $("#t-scan");
     btn.disabled = true; st.className = "scan-status"; st.textContent = ocrWorker ? "Reading…" : "Getting the reader ready (first time only)…";
     try {
@@ -4510,7 +4743,9 @@ function parseReceipt(text){
       st.className = "scan-status warn";
       st.textContent = navigator.onLine ? "Scanning isn’t available here. Type the amount instead." : "The first scan needs internet to get the reader. Type the amount for now.";
     } finally { btn.disabled = false; }
-  };
+  }
+  window.__scanReceiptFile = scanReceiptFile;
+  $("#t-scan-file").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; await scanReceiptFile(f); };
   const _openTxn7788 = openTxn;
   openTxn = function(pre){ _openTxn7788(pre); const st = $("#t-scan-status"); if (st) { st.textContent = ""; st.className = "scan-status"; } $(".scan-row").hidden = !!(pre && pre.editId); };
 })();

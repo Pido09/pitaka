@@ -1574,3 +1574,22 @@ label.btn:focus-within{outline:2px solid var(--focus);outline-offset:2px}
 #d-modal .sheet-foot .btn{min-width:96px}
 .act-more-wrap{display:flex;justify-content:center;margin-top:var(--s-4)}
 .act-more-wrap .btn{min-width:190px}
+
+/* Phase 2: Split transactions, KKB, and CSV Importer */
+.split-panel{margin-top:var(--s-2);padding:var(--s-3);border-radius:var(--r-md);background:var(--surface-2);border:var(--hair)}
+.split-row{display:grid;grid-template-columns:1.2fr .9fr auto;gap:8px;align-items:center;margin-bottom:8px}
+.split-row select,.split-row input{min-height:42px;padding:8px 10px}
+.split-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ci-map{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:var(--s-3)}
+.ci-map label{margin:0 0 4px;font-size:.78rem}
+.ci-map select{min-height:40px;padding:6px 10px;font-size:.86rem}
+.ci-list{max-height:300px;overflow:auto;border:var(--hair);border-radius:var(--r-md);margin-top:var(--s-3)}
+.ci-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);font-size:.88rem}
+.ci-row:last-child{border-bottom:0}
+.ci-row.dup{opacity:.58}
+.ci-row input[type="checkbox"]{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--brand)}
+.ci-row .body{flex:1;min-width:0}
+.ci-row .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ci-row .s{font-size:.78rem;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ci-row .amt{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (max-width:380px){.ci-map{grid-template-columns:1fr}.split-row{grid-template-columns:1fr .8fr auto}}

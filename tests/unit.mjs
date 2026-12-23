@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { formatMoney, evalExpr, isExpr, validDate, addMonths, groupDigits, m2 } from "../js/utils.js";
-import { csvEscape, transactionsToCsv } from "../js/csv.js";
+import {
+  csvEscape, transactionsToCsv, parseCsvText, parseFlexibleDate,
+  detectBankPreset, guessCategoryFromText, isDuplicateTxn, mapCsvRows
+} from "../js/csv.js";
+import {
+  calcEqualShare, validateCategorySplit, buildCategorySplitTxns, buildKkbSplitTxns
+} from "../js/splits.js";
 
 // utils.js tests
 assert.equal(formatMoney(1234.5, 2, false, "₱"), "₱1,234.50");
@@ -24,7 +30,7 @@ assert.equal(addMonths("2026-01-31", 1), "2026-02-28");
 assert.equal(groupDigits("1234567.89"), "1,234,567.89");
 assert.equal(m2(0.1 + 0.2), 0.3);
 
-// csv.js tests
+// csv.js export tests
 assert.equal(csvEscape("=SUM(A1)"), "'=SUM(A1)");
 assert.equal(csvEscape("+123"), "'+123");
 assert.equal(csvEscape("-cmd"), "'-cmd");
@@ -47,4 +53,132 @@ assert.equal(lines[0], "Date,Type,Amount,Currency,Category,From,To,Note");
 assert.equal(lines[1], '2026-12-05,income,1000.00,USD,Salary,,Wise USD,"Pay, Dec"');
 assert.equal(lines[2], "2026-12-01,expense,150.50,PHP,Food,GCash,,'=evil");
 
-console.log("ALL Phase 1 unit tests PASSED!");
+// Phase 2: splits.js tests
+assert.equal(calcEqualShare(1000, 3), 333.33);
+assert.equal(calcEqualShare(600, 2), 300);
+assert.equal(calcEqualShare(500, 0), 500);
+
+assert.equal(validateCategorySplit(1000, [{ category: "Food", amount: 600 }, { category: "Bills", amount: 400 }]).ok, true);
+assert.equal(validateCategorySplit(1000, [{ category: "Food", amount: 600 }]).ok, false);
+assert.match(validateCategorySplit(1000, [{ category: "Food", amount: 600 }, { category: "Bills", amount: 300 }]).error, /short/);
+assert.match(validateCategorySplit(1000, [{ category: "Food", amount: 700 }, { category: "Bills", amount: 400 }]).error, /exceed/);
+
+let idSeq = 0;
+const fakeUid = () => "id" + (++idSeq);
+const splitOut = buildCategorySplitTxns({
+  total: 1000,
+  rows: [{ category: "Food", amount: 450 }, { category: "Transport", amount: 550 }],
+  from: "gc",
+  date: "2026-12-23",
+  note: "Mall",
+  uid: fakeUid
+});
+assert.equal(splitOut.length, 2);
+assert.equal(splitOut[0].splitGroup, splitOut[1].splitGroup);
+assert.equal(splitOut[0].amount + splitOut[1].amount, 1000);
+assert.equal(splitOut[0].category, "Food");
+assert.equal(splitOut[1].note, "Mall (split 2/2)");
+
+const kkbOut = buildKkbSplitTxns({
+  total: 600,
+  myShare: 200,
+  from: "gc",
+  lentAcctId: "l1",
+  category: "Food",
+  date: "2026-12-23",
+  note: "Dinner",
+  person: "Carlo",
+  uid: fakeUid
+});
+assert.equal(kkbOut.length, 2);
+assert.equal(kkbOut[0].type, "expense");
+assert.equal(kkbOut[0].amount, 200);
+assert.equal(kkbOut[1].type, "transfer");
+assert.equal(kkbOut[1].amount, 400);
+assert.equal(kkbOut[1].to, "l1");
+assert.equal(kkbOut[0].splitGroup, kkbOut[1].splitGroup);
+assert.throws(() => buildKkbSplitTxns({ total: 500, myShare: 500, from: "gc", lentAcctId: "l1", date: "2026-12-23", uid: fakeUid }));
+
+// Phase 2: csv.js importer tests
+const parsedBom = parseCsvText('\uFEFFDate,Description,Amount\r\n2026-12-01,"Jollibee, ""BGC""",150.00\n2026-12-02,Grab Taxi,210\r\n');
+assert.deepEqual(parsedBom.headers, ["Date", "Description", "Amount"]);
+assert.equal(parsedBom.rows.length, 2);
+assert.equal(parsedBom.rows[0][1], 'Jollibee, "BGC"');
+assert.equal(parsedBom.rows[1][2], "210");
+
+assert.equal(parseFlexibleDate("2026-12-23"), "2026-12-23");
+assert.equal(parseFlexibleDate("Dec 23, 2026"), "2026-12-23");
+assert.equal(parseFlexibleDate("23 Dec 2026"), "2026-12-23");
+assert.equal(parseFlexibleDate("23/12/2026"), "2026-12-23");
+assert.equal(parseFlexibleDate("12/23/2026"), "2026-12-23");
+assert.equal(parseFlexibleDate("invalid"), null);
+
+assert.equal(detectBankPreset(["Date and Time", "Description", "Reference No.", "Debit", "Credit"]).preset, "GCash");
+assert.equal(detectBankPreset(["Date", "Merchant", "Details", "Amount"]).preset, "Maya");
+assert.equal(detectBankPreset(["Date", "Particulars", "Debit", "Credit"]).preset, "BPI");
+assert.equal(detectBankPreset(["Posting Date", "Description", "Amount"]).preset, "UnionBank");
+assert.equal(detectBankPreset(["Date", "Branch", "Description", "Debit", "Credit"]).preset, "BDO");
+assert.equal(detectBankPreset(["Date", "Type", "Amount", "Currency", "Category", "From", "To", "Note"]).preset, "Pitaka");
+assert.equal(detectBankPreset(["When", "Memo", "Val"]).preset, "Custom");
+
+assert.equal(guessCategoryFromText("Jollibee BGC"), "Food");
+assert.equal(guessCategoryFromText("GrabCar ride"), "Transport");
+assert.equal(guessCategoryFromText("Meralco Bill"), "Bills");
+assert.equal(guessCategoryFromText("Company Payroll", "income"), "Salary");
+
+const existing = [{ date: "2026-12-01", type: "expense", amount: 150, from: "gc" }];
+assert.equal(isDuplicateTxn({ date: "2026-12-01", type: "expense", amount: 150.004, from: "gc" }, existing), true);
+assert.equal(isDuplicateTxn({ date: "2026-12-01", type: "expense", amount: 150, from: "mb" }, existing), false);
+
+// Debit/credit GCash mapping + duplicate detection
+const gcashPreset = detectBankPreset(["Date and Time", "Description", "Reference No.", "Debit", "Credit"]);
+const gcashRows = [
+  ["2026-12-01 09:00", "Jollibee BGC", "REF1", "150.00", ""],
+  ["2026-12-02 10:00", "Grab ride", "REF2", "220.50", ""],
+  ["2026-12-03 12:00", "Salary payout", "REF3", "", "25000.00"]
+];
+const mappedGc = mapCsvRows(gcashRows, ["Date and Time", "Description", "Reference No.", "Debit", "Credit"], gcashPreset.cols, "gc", existing, ["Food", "Transport", "Salary", "Other", "Other income"]);
+assert.equal(mappedGc.length, 3);
+assert.equal(mappedGc[0].dup, true);
+assert.equal(mappedGc[0].selected, false);
+assert.equal(mappedGc[1].type, "expense");
+assert.equal(mappedGc[1].category, "Transport");
+assert.equal(mappedGc[1].dup, false);
+assert.equal(mappedGc[2].type, "income");
+assert.equal(mappedGc[2].category, "Salary");
+
+// Single amount + Pitaka transfer/adjust skip
+const pitakaHeaders = ["Date", "Type", "Amount", "Currency", "Category", "From", "To", "Note"];
+const pitakaPreset = detectBankPreset(pitakaHeaders);
+const pitakaMapped = mapCsvRows(
+  [
+    ["2026-12-04", "transfer", "500.00", "PHP", "", "GCash", "Maya", "Move"],
+    ["2026-12-04", "adjust", "100.00", "PHP", "", "", "GCash", ""],
+    ["2026-12-05", "expense", "89.00", "PHP", "Food", "GCash", "", "Coffee"]
+  ],
+  pitakaHeaders,
+  pitakaPreset.cols,
+  "gc",
+  [],
+  ["Food", "Other", "Other income"]
+);
+assert.equal(pitakaMapped.length, 1);
+assert.equal(pitakaMapped[0].type, "expense");
+assert.equal(pitakaMapped[0].amount, 89);
+
+// Single positive-only amount without type column guesses income vs expense
+const singleMapped = mapCsvRows(
+  [
+    ["2026-12-06", "Company payroll", "10000"],
+    ["2026-12-07", "Mercury Drug", "350"]
+  ],
+  ["Date", "Description", "Amount"],
+  detectBankPreset(["Date", "Description", "Amount"]).cols,
+  "gc",
+  []
+);
+assert.equal(singleMapped[0].type, "income");
+assert.equal(singleMapped[1].type, "expense");
+assert.equal(singleMapped[1].category, "Health");
+
+console.log("ALL Phase 1 + 2 unit tests PASSED!");

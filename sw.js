@@ -1,10 +1,10 @@
 // Pitaka service worker: makes the app open instantly and work offline.
 // When you upload a new index.html, change VERSION (pitaka-v12, pitaka-v12, ...)
 // and the app will show "Update available" with a Refresh button.
-const VERSION = "pitaka-v42";
+const VERSION = "pitaka-v43";
 const SHELL = [
   "./", "./index.html", "./app.css", "./app.js",
-  "./js/utils.js", "./js/modals.js", "./js/csv.js",
+  "./js/utils.js", "./js/modals.js", "./js/csv.js", "./js/share.js", "./js/splits.js",
   "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"
 ];
 const MEDIA = [
@@ -29,8 +29,27 @@ self.addEventListener("activate", e => {
 });
 self.addEventListener("fetch", e => {
   const req = e.request;
-  if (req.method !== "GET") return;
   const url = new URL(req.url);
+  if (req.method === "POST" && url.origin === location.origin && url.pathname.endsWith("/share-receipt")) {
+    e.respondWith((async () => {
+      try {
+        const fd = await req.formData();
+        const f = fd.get("receipt");
+        if (f) {
+          const cache = await caches.open("pitaka-share-v1");
+          await cache.put("./shared-receipt", new Response(f, {
+            headers: {
+              "Content-Type": f.type || "image/png",
+              "X-Share-Name": encodeURIComponent(f.name || "receipt.png")
+            }
+          }));
+        }
+      } catch {}
+      return Response.redirect("./?share=receipt", 303);
+    })());
+    return;
+  }
+  if (req.method !== "GET") return;
   // Never cache your Google Sheet sync or price calls.
   if (url.hostname.endsWith("google.com") || url.hostname.endsWith("googleusercontent.com")) return;
   // Fonts: cache first.
