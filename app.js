@@ -12,6 +12,7 @@ import {
   acctCurrency, toPhp, calcPromoAlerts, recordPriceSnapshot,
   historicalInvestDelta, calcEmergencyRunway, calcDebtPayoff
 } from "./js/finance.js";
+import { isEncryptedEnvelope, encryptState, decryptState } from "./js/crypto.js";
 
 (() => {
 "use strict";
@@ -365,6 +366,49 @@ async function api(action, extra, cfg){
   try { j = JSON.parse(txt); } catch { throw new Error("bad_response"); }
   return j;
 }
+const ENC_SESSION_KEY = "pitaka-enc-pass";
+let encPass = "";
+function getEncPass(){
+  if (encPass) return encPass;
+  try { encPass = sessionStorage.getItem(ENC_SESSION_KEY) || ""; } catch {}
+  return encPass;
+}
+function setEncPass(pw){
+  encPass = String(pw || "");
+  try {
+    if (encPass) sessionStorage.setItem(ENC_SESSION_KEY, encPass);
+    else sessionStorage.removeItem(ENC_SESSION_KEY);
+  } catch {}
+}
+async function ensureEncPass(msg){
+  const cur = getEncPass();
+  if (cur) return cur;
+  const entered = await uiPrompt({
+    title: "Sheet passphrase",
+    message: msg || "Enter your passphrase to unlock your encrypted Google Sheet.",
+    placeholder: "Passphrase",
+    password: true,
+    okText: "Unlock"
+  });
+  if (!entered) return "";
+  setEncPass(entered);
+  return entered;
+}
+async function unpackRemoteState(rawState){
+  if (!isEncryptedEnvelope(rawState)) return rawState;
+  const pw = await ensureEncPass("Enter your passphrase to decrypt your Google Sheet.");
+  if (!pw) throw new Error("enc_cancelled");
+  try {
+    const plain = await decryptState(rawState, pw);
+    if (!sync.encrypted) { sync.encrypted = true; saveSync(); }
+    return plain;
+  } catch {
+    setEncPass("");
+    toast("Wrong passphrase — local data kept safe.");
+    throw new Error("wrong_passphrase");
+  }
+}
+
 let conflictOpen = false, pushing = false, pushQueued = false, pushForce = false, pulling = false;
 async function push(force){
   if (!syncOn()) return;
@@ -374,7 +418,14 @@ async function push(force){
   let needConflict = false;
   pushing = true;
   try {
-    const j = await api("save", {updated:sentUpdated, base:sync.base||0, force:!!force, state, view:sheetView()});
+    let payloadState = state, payloadView = sheetView();
+    if (sync.encrypted) {
+      const pw = await ensureEncPass("Enter your passphrase to encrypt and sync.");
+      if (!pw) { setSync("Passphrase needed", ""); return; }
+      payloadState = await encryptState(state, pw);
+      payloadView = null;
+    }
+    const j = await api("save", {updated:sentUpdated, base:sync.base||0, force:!!force, state:payloadState, view:payloadView});
     if (!j.ok && j.error==="conflict") { needConflict = true; return; }
     if (!j.ok) throw new Error(j.error);
     sync.base = Number(j.updated) || sentUpdated;
@@ -404,7 +455,8 @@ async function pull(){
       const localHasData = (state.txns?.length || 0) > 0 || (state.trades?.length || 0) > 0 || (state.goals?.length || 0) > 0 || (state.recurring?.length || 0) > 0;
       const loadRemote = !localHasData || await uiConfirm({title:"Existing Sheet data found", message:"Your Google Sheet already has Pitaka data. Load your Sheet’s data onto this device, or keep this device’s data and replace the Sheet?", okText:"Load Sheet data", cancelText:"Keep this device"});
       if (loadRemote) {
-        state = migrate(j.state); saveLocal(); applyPrefs(); render();
+        const remoteState = await unpackRemoteState(j.state);
+        state = migrate(remoteState); saveLocal(); applyPrefs(); render();
         sync.base = j.updated; sync.dirty = false; sync.last = Date.now(); saveSync(); setSync("Synced", "ok");
         return;
       }
@@ -415,11 +467,16 @@ async function pull(){
     const remoteNewer = j.state && j.updated > (sync.base||0);
     if (remoteNewer && sync.dirty && sync.base) { resolveConflict(j); return; }
     if (remoteNewer && (!sync.dirty || !sync.base) && j.updated >= (state.updated||0)) {
-      state = migrate(j.state); saveLocal(); applyPrefs(); render();
+      const remoteState = await unpackRemoteState(j.state);
+      state = migrate(remoteState); saveLocal(); applyPrefs(); render();
       sync.base = j.updated; sync.dirty = false; sync.last = Date.now(); saveSync(); setSync("Synced", "ok");
     } else if (!j.state || sync.dirty || (state.updated||0) > (j.updated||0)) { if (!sync.base) sync.base = j.updated||0; await push(); return; }
     else { sync.base = j.updated; sync.last = Date.now(); saveSync(); setSync("Synced", "ok"); }
-  } catch(e){ setSync(String(e.message)==="bad_token" ? "Wrong token" : "Sync failed, saved", ""); }
+  } catch(e){
+    const msg = String(e.message);
+    if (msg==="wrong_passphrase" || msg==="enc_cancelled") setSync("Passphrase needed", "");
+    else setSync(msg==="bad_token" ? "Wrong token" : "Sync failed, saved", "");
+  }
   finally {
     pulling = false;
     if (typeof syncSettingsUI === "function") syncSettingsUI();
@@ -436,10 +493,11 @@ async function resolveConflict(remote){
   try {
     if (!remote) { remote = await api("load"); if (!remote.ok) throw new Error(remote.error); }
     if (!remote.state) { await push(true); return; }          // nothing in the Sheet yet: just save this phone
+    const remoteState = await unpackRemoteState(remote.state);
     const phoneAt = state.updated || 0, sheetAt = remote.updated || 0;
     const fmt = t => new Date(t).toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
     if (phoneAt >= sheetAt) {
-      const sheetCopy = JSON.stringify(remote.state);
+      const sheetCopy = JSON.stringify(remoteState);
       try { localStorage.setItem(CONFLICT_BACKUP_KEY, JSON.stringify({kept:"phone", at:Date.now(), other:sheetCopy})); } catch {}
       await push(true);
       if (sync.dirty) throw new Error("save_failed");
@@ -452,7 +510,7 @@ async function resolveConflict(remote){
     } else {
       const phoneCopy = snapshot();
       try { localStorage.setItem(CONFLICT_BACKUP_KEY, JSON.stringify({kept:"sheet", at:Date.now(), other:phoneCopy})); } catch {}
-      state = migrate(remote.state); saveLocal(); applyPrefs(); render();
+      state = migrate(remoteState); saveLocal(); applyPrefs(); render();
       sync.base = sheetAt; sync.dirty = false; sync.last = Date.now(); saveSync(); setSync("Synced", "ok");
       clearTimeout(conflictClearTimer);
       conflictClearTimer = setTimeout(clearConflictBackup, 12000);
@@ -461,7 +519,11 @@ async function resolveConflict(remote){
         state = migrate(JSON.parse(phoneCopy)); save(); applyPrefs(); render(); toast("This phone’s version is back");
       }, 10000);
     }
-  } catch(e){ setSync(navigator.onLine ? "Sync failed, saved" : "Offline, saved", ""); }
+  } catch(e){
+    const msg = String(e.message);
+    if (msg==="wrong_passphrase" || msg==="enc_cancelled") setSync("Passphrase needed", "");
+    else setSync(navigator.onLine ? "Sync failed, saved" : "Offline, saved", "");
+  }
   finally { conflictOpen = false; if (typeof syncSettingsUI === "function") syncSettingsUI(); }
 }
 window.addEventListener("online", () => pull());
@@ -4125,7 +4187,7 @@ $("#st-fx").onchange = () => setPref("fx", $("#st-fx").value);
 
 /* ---------- test hook (only with ?test in the address) ---------- */
 if (/[?&]test\b/.test(location.search)) window.__pitaka = {
-  get state(){ return state; }, set state(v){ state = v; }, compute:() => compute(), evalExpr, occDates, processRecurring, recPaid, recSkip, planProgress, normalizeMoney, ensureP17, save, render, go, migrate, defaults, todayStr, parseReceipt, upcomingForReminders, smartGuess, lockCfg: () => lockCfg(), cycleInfo, dueNow, firstSpendable, inflNow, inflSummary, sanitizeImport, uiConfirm, uiPrompt, transactionsToCsv, parseCsvText, detectBankPreset, mapCsvRows, buildCategorySplitTxns, buildKkbSplitTxns, acctCurrency, toPhp, calcPromoAlerts, recordPriceSnapshot, historicalInvestDelta, calcEmergencyRunway, calcDebtPayoff
+  get state(){ return state; }, set state(v){ state = v; }, compute:() => compute(), evalExpr, occDates, processRecurring, recPaid, recSkip, planProgress, normalizeMoney, ensureP17, save, render, go, migrate, defaults, todayStr, parseReceipt, upcomingForReminders, smartGuess, lockCfg: () => lockCfg(), cycleInfo, dueNow, firstSpendable, inflNow, inflSummary, sanitizeImport, uiConfirm, uiPrompt, transactionsToCsv, parseCsvText, detectBankPreset, mapCsvRows, buildCategorySplitTxns, buildKkbSplitTxns, acctCurrency, toPhp, calcPromoAlerts, recordPriceSnapshot, historicalInvestDelta, calcEmergencyRunway, calcDebtPayoff, isEncryptedEnvelope, encryptState, decryptState
 };
 
 /* ---------- amounts get thousands separators as you type ---------- */
@@ -4157,8 +4219,11 @@ function syncSettingsUI(){
   $("#sy-now").hidden = $("#sy-off").hidden = !syncOn();
   $("#sy-connect").textContent = syncOn() ? "Save" : "Connect";
   $("#sy-autoprice").setAttribute("aria-checked", String(sync.autoPrice!==false));
+  if ($("#sy-enc")) $("#sy-enc").setAttribute("aria-checked", String(!!sync.encrypted));
+  if ($("#sy-enc-actions")) $("#sy-enc-actions").hidden = !(syncOn() && sync.encrypted);
+  const encTag = sync.encrypted ? " (Encrypted)" : "";
   $("#sy-status").textContent = !syncOn() ? "Not connected. Your data is saved on this phone only."
-    : `Connected.${sync.last ? ` Last synced ${new Date(sync.last).toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}.` : ""}${sync.dirty ? " Changes waiting to sync." : ""}`;
+    : `Connected${encTag}.${sync.last ? ` Last synced ${new Date(sync.last).toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}.` : ""}${sync.dirty ? " Changes waiting to sync." : ""}`;
   $("#pr-fetch").hidden = !syncOn();
 }
 $("#sy-connect").onclick = async () => {
@@ -4176,9 +4241,78 @@ $("#sy-now").onclick = () => { sync.lastPrice = null; saveSync(); pull().then(au
 $("#sy-off").onclick = async () => {
   const ok = await uiConfirm({title:"Disconnect sync?", message:"Stop syncing with Google Sheets? Your data stays on this phone and in your Sheet.", okText:"Disconnect", danger:true});
   if (!ok) return;
-  sync = {}; saveSync(); setSync("On this phone", "ok"); syncSettingsUI();
+  sync = {}; setEncPass(""); saveSync(); setSync("On this phone", "ok"); syncSettingsUI();
 };
 $("#sy-autoprice").onclick = () => { sync.autoPrice = sync.autoPrice===false; saveSync(); syncSettingsUI(); };
+$("#sy-enc")?.addEventListener("click", async () => {
+  if (!syncOn()) { toast("Connect Google Sheet sync first."); return; }
+  if (!sync.encrypted) {
+    const ok = await uiConfirm({
+      title: "Encrypt Google Sheet?",
+      message: "Your Sheet will store unreadable encrypted data only. MyLifeOS quick-add and readable Sheet tabs will pause while enabled, and there is no recovery if you forget your passphrase.",
+      okText: "Enable encryption",
+      danger: true
+    });
+    if (!ok) return;
+    const pw1 = await uiPrompt({title:"Create passphrase", message:"Choose a passphrase (at least 8 characters). It stays in memory for this session only.", placeholder:"At least 8 characters", password:true, okText:"Continue"});
+    if (pw1 == null) return;
+    if (pw1.length < 8) { toast("Use at least 8 characters for the passphrase."); return; }
+    const pw2 = await uiPrompt({title:"Confirm passphrase", message:"Re-enter your passphrase to confirm.", placeholder:"Repeat passphrase", password:true, okText:"Encrypt Sheet"});
+    if (pw2 == null) return;
+    if (pw2 !== pw1) { toast("Passphrases did not match."); return; }
+    setEncPass(pw1);
+    sync.encrypted = true;
+    sync.dirty = true;
+    saveSync();
+    syncSettingsUI();
+    await push(true);
+    if (sync.dirty) {
+      sync.encrypted = false;
+      setEncPass("");
+      saveSync();
+      syncSettingsUI();
+      toast("Couldn’t encrypt Sheet right now. Check your connection.");
+    } else {
+      toast("Google Sheet encrypted");
+    }
+  } else {
+    const pw = await uiPrompt({title:"Turn off encryption?", message:"Enter your current passphrase to restore readable Google Sheet sync and MyLifeOS.", placeholder:"Current passphrase", password:true, okText:"Turn off"});
+    if (pw == null) return;
+    const cached = getEncPass();
+    if (cached && pw !== cached) { toast("Wrong passphrase."); return; }
+    if (!cached) {
+      try {
+        const j = await api("load");
+        if (!j.ok) throw new Error(j.error);
+        if (isEncryptedEnvelope(j.state)) await decryptState(j.state, pw);
+      } catch (e) {
+        toast(String(e.message)==="wrong_passphrase" ? "Wrong passphrase." : "Couldn’t verify passphrase right now.");
+        return;
+      }
+    }
+    sync.encrypted = false;
+    setEncPass("");
+    sync.dirty = true;
+    saveSync();
+    syncSettingsUI();
+    await push(true);
+    toast("Sheet encryption turned off");
+  }
+});
+$("#sy-enc-pw")?.addEventListener("click", async () => {
+  if (!syncOn() || !sync.encrypted) return;
+  const pw1 = await uiPrompt({title:"New passphrase", message:"Choose a new passphrase (at least 8 characters).", placeholder:"At least 8 characters", password:true, okText:"Continue"});
+  if (pw1 == null) return;
+  if (pw1.length < 8) { toast("Use at least 8 characters for the passphrase."); return; }
+  const pw2 = await uiPrompt({title:"Confirm new passphrase", message:"Re-enter your new passphrase.", placeholder:"Repeat passphrase", password:true, okText:"Update"});
+  if (pw2 == null) return;
+  if (pw2 !== pw1) { toast("Passphrases did not match."); return; }
+  setEncPass(pw1);
+  sync.dirty = true;
+  saveSync();
+  await push(true);
+  toast(sync.dirty ? "Couldn’t push with new passphrase right now." : "Passphrase updated");
+});
 document.addEventListener("click", e => { if (e.target.closest('[data-dr="settings"], #dr-avatar')) setTimeout(syncSettingsUI, 0); });
 $("#pr-fetch").onclick = async () => {
   const b = $("#pr-fetch"); b.disabled = true; b.textContent = "Getting prices…";

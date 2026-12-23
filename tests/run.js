@@ -548,6 +548,70 @@ const tests = {
     if (!poTxt.includes("Avalanche") || !poTxt.includes("Snowball")) throw new Error("payoff comparison missing");
     if (!sumRunway) throw new Error("Emergency runway card missing in Summary");
     if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "opt-in E2E Sheet encryption encrypts push, blocks wrong passphrase, and decrypts on pull"(b){
+    const server = { state: null, view: null, updated: 0 };
+    const route = async r => {
+      const q = JSON.parse(r.request().postData() || "{}");
+      let res = { ok: true, prices: {} };
+      if (q.action === "ping") res = { ok: true };
+      else if (q.action === "load") res = { ok: true, state: server.state, updated: server.updated };
+      else if (q.action === "save") {
+        server.state = q.state;
+        server.view = q.view;
+        server.updated = q.updated;
+        res = { ok: true, updated: q.updated };
+      }
+      await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(res) });
+    };
+    const {page, ctx, errors} = await open(b, { route, data: true, query: "?test" });
+    // Connect sync
+    await page.click("#menu-btn"); await page.waitForTimeout(250);
+    await page.click('#drawer [data-dr="settings"]'); await page.waitForTimeout(300);
+    await page.fill("#sy-url", SHEET);
+    await page.fill("#sy-token", "tok");
+    await page.click("#sy-connect"); await page.waitForTimeout(900);
+    // Toggle encryption ON
+    await page.click("#sy-enc"); await page.waitForTimeout(250);
+    await page.click("#md-ok"); await page.waitForTimeout(250);
+    await page.fill("#md-input", "my-secret-pass"); await page.click("#md-ok"); await page.waitForTimeout(250);
+    await page.fill("#md-input", "my-secret-pass"); await page.click("#md-ok"); await page.waitForTimeout(1600);
+    const syncRaw = await page.evaluate(() => localStorage.getItem("pitaka-sync") || "");
+    if (!server.state || server.state.__pitakaEnc !== 1) throw new Error(`server state not encrypted: ${JSON.stringify(server.state)}`);
+    if (server.view !== null) throw new Error(`expected server.view === null while encrypted, got ${typeof server.view}`);
+    if (syncRaw.includes("my-secret-pass")) throw new Error("passphrase leaked into localStorage");
+    // Replace server state with newer encrypted state, clear sessionStorage, try wrong passphrase
+    const origName = (await lsState(page)).name;
+    const newerEnc = await page.evaluate(async () => {
+      const s = JSON.parse(localStorage.getItem("pitaka-state-v1"));
+      const upd = Date.now() + 60000;
+      const enc = await window.__pitaka.encryptState({ ...s, name: "EncryptedSheet", updated: upd }, "my-secret-pass");
+      return { enc, upd };
+    });
+    server.state = newerEnc.enc;
+    server.updated = newerEnc.upd;
+    await page.evaluate(() => sessionStorage.removeItem("pitaka-enc-pass"));
+    await page.reload(); await page.waitForTimeout(900);
+    await page.waitForSelector("#md-input", { timeout: 5000 });
+    await page.fill("#md-input", "wrong-passphrase"); await page.click("#md-ok"); await page.waitForTimeout(1000);
+    const afterWrong = (await lsState(page)).name;
+    if (afterWrong !== origName) throw new Error(`wrong passphrase overwrote local state: ${afterWrong} != ${origName}`);
+    // Pull again with right passphrase
+    await page.click("#menu-btn"); await page.waitForTimeout(250);
+    await page.click('#drawer [data-dr="settings"]'); await page.waitForTimeout(300);
+    await page.click("#sy-now"); await page.waitForTimeout(400);
+    await page.waitForSelector("#md-input", { timeout: 5000 });
+    await page.fill("#md-input", "my-secret-pass"); await page.click("#md-ok"); await page.waitForTimeout(1400);
+    const afterRight = (await lsState(page)).name;
+    if (afterRight !== "EncryptedSheet") throw new Error(`expected EncryptedSheet after decrypt, got ${afterRight}`);
+    // Turn encryption OFF and verify plaintext + view restored
+    await page.click("#sy-enc"); await page.waitForTimeout(250);
+    await page.fill("#md-input", "my-secret-pass"); await page.click("#md-ok"); await page.waitForTimeout(1200);
+    await ctx.close();
+    if (!server.state || server.state.__pitakaEnc) throw new Error("server state remained encrypted after turning off");
+    if (!server.view || typeof server.view !== "object") throw new Error("server.view not restored after turning encryption off");
+    if (errors.length) throw new Error(errors.join(" | "));
   }
 };
 

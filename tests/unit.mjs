@@ -248,4 +248,18 @@ assert.ok(poExtra.avalanche.months < poBase.avalanche.months, "Extra payment sho
 const stalled = calcDebtPayoff([{ id: "bad", name: "Huge", balance: 100000, mrate: 5, minPay: 1000 }], 0);
 assert.equal(stalled.avalanche.stalled, true);
 
-console.log("ALL Phase 1 + 2 + 3 unit tests PASSED!");
+// Phase 4: crypto.js WebCrypto E2E encryption tests
+import { isEncryptedEnvelope, encryptState, decryptState } from "../js/crypto.js";
+
+const secretObj = { name: "PioloSecret", txns: [{ note: "Salary12345", amount: 98765 }] };
+assert.equal(isEncryptedEnvelope(secretObj), false);
+await assert.rejects(() => encryptState(secretObj, "short"), /passphrase_too_short/);
+const env = await encryptState(secretObj, "strong-passphrase-1");
+assert.equal(isEncryptedEnvelope(env), true);
+assert.equal(JSON.stringify(env).includes("PioloSecret"), false);
+assert.equal(JSON.stringify(env).includes("Salary12345"), false);
+const dec = await decryptState(env, "strong-passphrase-1");
+assert.deepEqual(dec, secretObj);
+await assert.rejects(() => decryptState(env, "wrong-passphrase-2"), /wrong_passphrase/);
+
+console.log("ALL Phase 1 + 2 + 3 + 4 unit tests PASSED!");
