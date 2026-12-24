@@ -17,6 +17,18 @@ import {
   calcCashflowForecast, calcFinancialWarnings, calcHealthScore,
   calcMultiScenarioOutlook, evaluatePurchaseImpact, wishlistSummary
 } from "./js/outlook.js";
+import {
+  calcPaydaySplit, calcSpendHeatmap, activeFreezes,
+  checkFreezeViolation, calcLeakInsights
+} from "./js/coach.js";
+import {
+  calcWhatIf, calcSinkingFund, calcSinkingSummary,
+  calcYearInReview, calcBonusAllocator
+} from "./js/planning.js";
+import {
+  parseReceipt as _parseReceipt, extractTags, collectAllTags,
+  parseQuickEntry, applyBulkAction
+} from "./js/quickadd.js";
 
 (() => {
 "use strict";
@@ -284,6 +296,8 @@ function migrate(s){
   if (!s.name) s.name = "Piolo";
   if (!s.holdings) s.holdings = []; if (!s.trades) s.trades = [];
   if (!Array.isArray(s.wishlist)) s.wishlist = [];
+  if (!Array.isArray(s.freezes)) s.freezes = [];
+  if (!Array.isArray(s.sinkingFunds)) s.sinkingFunds = [];
   if (!s.priceHistory || typeof s.priceHistory !== "object") s.priceHistory = {};
   s.accounts.forEach(a => { if (a.name==="GoTrade (VOO)") a.name = "GoTrade"; if (a.name==="Coins.ph (BTC)") a.name = "Coins.ph"; });
   s.prefs = Object.assign({theme:"system", accent:"green", size:"default", hide:false, quips:false, handle:true, startTab:"home", defaultAcct:"", emoji:"👛", coachTone:"direct"}, s.prefs||{});
@@ -359,7 +373,16 @@ function sheetView(){
   return {
     accounts: state.accounts.map(a => ({name:a.name, kind:KIND[a.kind]?.label || a.kind, balance: Math.round((calc?.res[a.id]?.value||0)*100)/100})),
     txns: [...state.txns].sort((a,b)=>b.date.localeCompare(a.date)).map(t => ({date:t.date, type:t.type, amount:t.amount, category:t.category, from:nm(t.from), to:nm(t.to), note:t.note})),
-    upcoming: typeof upcomingForReminders === "function" ? upcomingForReminders() : []
+    upcoming: typeof upcomingForReminders === "function" ? upcomingForReminders() : [],
+    outlook: (typeof buildOutlookContext === "function" && calc?.res) ? (() => {
+      const { forecast, warnings, health } = buildOutlookContext(30);
+      return {
+        score: health.score, grade: health.grade, label: health.label,
+        safePerDay: forecast.safePerDay, troughBalance: forecast.troughBalance,
+        daysUntilZero: forecast.daysUntilZero,
+        warnings: warnings.slice(0, 6).map(w => ({ severity: w.severity, title: w.title, detail: w.detail }))
+      };
+    })() : undefined
   };
 }
 /* All sync calls are POST, so your token never appears in a web address. */
@@ -1433,6 +1456,7 @@ function setType(t){
   $("#t-from-wrap").hidden = t==="income"; $("#t-to-wrap").hidden = t==="expense";
   const showSplit = t === "expense" && !editingTx;
   if ($("#t-split-wrap")) $("#t-split-wrap").hidden = !showSplit;
+  if ($("#t-payday-wrap")) $("#t-payday-wrap").hidden = !(t === "income" && !editingTx);
   if (!showSplit) { splitMode = "single"; if ($("#t-split-cats")) $("#t-split-cats").hidden = true; if ($("#t-split-kkb")) $("#t-split-kkb").hidden = true; }
   $("#t-cat-wrap").hidden = t==="transfer" || (showSplit && splitMode==="cats");
   $("#t-from-label").textContent = t==="transfer" ? "From" : "Paid from";
@@ -1500,6 +1524,9 @@ function openTxn(pre={}){
   tcat = t?.category || (type==="income" ? "Salary" : "Food");
   $("#t-err").textContent=""; $("#t-inst").value = "1"; $("#t-fee").value = "";
   $("#t-astpl").checked = false; $("#t-tplname-wrap").hidden = true; $("#t-tplname").value = ""; $("#t-astpl-wrap").hidden = !!t;
+  if ($("#t-quickbar")) $("#t-quickbar").hidden = !!t;
+  if ($("#t-quick-in")) $("#t-quick-in").value = "";
+  if ($("#t-payday-go")) $("#t-payday-go").checked = false;
   splitRows = []; kkbPeople = "2"; if ($("#t-kkb-person")) $("#t-kkb-person").value = ""; if ($("#t-kkb-mine")) $("#t-kkb-mine").value = "";
   splitMode = "single"; $$("#t-split-mode button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sm==="single")));
   $$("#t-kkb-ppl .chip").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.ppl==="2")));
@@ -1591,9 +1618,15 @@ $("#txn-form").onsubmit = e => {
     const nm = $("#t-tplname").value.trim() || t.category || "Template";
     state.templates.push({id:uid(), name:nm.slice(0,24), type:t.type, amount:t.amount, from:t.from, to:t.to, category:t.category, note:t.note});
   }
+  const wantPayday = !editingTx && ttype === "income" && $("#t-payday-go")?.checked;
   window.__txnSaved = true;
   save(); render(); $("#d-txn").close();
-  toast(editingTx ? "Transaction updated" : `${ttype==="expense"?"Expense":ttype==="income"?"Income":"Transfer"} of ${moneyFor(acctById(ttype==="income"?t.to:t.from), t.amount)} saved`, () => restore(before, "Change undone"));
+  if (wantPayday) {
+    openPayday({ amount: t.amount, fromId: t.to });
+    toast(`Income of ${moneyFor(acctById(t.to), t.amount)} saved. Ready to split payday.`, () => restore(before, "Change undone"));
+  } else {
+    toast(editingTx ? "Transaction updated" : `${ttype==="expense"?"Expense":ttype==="income"?"Income":"Transfer"} of ${moneyFor(acctById(ttype==="income"?t.to:t.from), t.amount)} saved`, () => restore(before, "Change undone"));
+  }
 };
 $("#t-del").onclick = () => {
   const t = editingTx; if (!t) return;
@@ -2146,7 +2179,9 @@ $("#dd-list").onclick = e => {
     if (isNaN(j) || j < 0 || j >= state.dashboard.length) return;
     [state.dashboard[i], state.dashboard[j]] = [state.dashboard[j], state.dashboard[i]];
     save(); renderDash(); renderDashList();
-    $(`#dd-list [${isUp ? "data-ddup" : "data-dddown"}="${j}"]`)?.focus();
+    const sameBtn = $(`#dd-list [${isUp ? "data-ddup" : "data-dddown"}="${j}"]`);
+    const oppBtn = $(`#dd-list [${isUp ? "data-dddown" : "data-ddup"}="${j}"]`);
+    (sameBtn && !sameBtn.disabled ? sameBtn : oppBtn)?.focus();
   }
 };
 
@@ -2256,7 +2291,7 @@ $("#menu-btn").onclick = () => setDrawer(true);
 scrim.onclick = () => { if (performance.now() - openedAt > 450) { setDrawer(false); $("#menu-btn")?.focus({preventScroll:true}); } };
 document.addEventListener("keydown", e => { if (e.key==="Escape" && drawerOpen && !desktopMQ.matches) { setDrawer(false); $("#menu-btn")?.focus(); } });
 drawer.addEventListener("click", e => {
-  const b = e.target.closest("[data-dr], [data-go], [data-insight], [data-afford]"); if (!b) return;
+  const b = e.target.closest("[data-dr], [data-go], [data-insight], [data-afford], [data-payday], [data-yearreview]"); if (!b) return;
   if (!desktopMQ.matches) setDrawer(false);
   const k = b.dataset.dr;
   if (k==="subs") openSubs(); else if (k==="fplan") openFPlan(); else if (k==="recs") openRecs(); else if (k==="budgets") openBudgets(); else if (k==="cats") openCats("expense"); else if (k==="tpls") openTpls(); else if (k==="plan") openPlan(); else if (k==="dash") openDash(); else if (k==="settings") openSettings();
@@ -2375,7 +2410,7 @@ function sanitizeImport(raw){
       color: safeHex(c.color) || "#6B7280"
     }));
   }
-  ["plan","templates","holdings","trades","recurring","goals","wishlist"].forEach(k => {
+  ["plan","templates","holdings","trades","recurring","goals","wishlist","freezes","sinkingFunds"].forEach(k => {
     if (raw[k] !== undefined && !Array.isArray(raw[k])) throw new Error("bad");
   });
   return migrate(out);
@@ -3992,13 +4027,116 @@ function applySumLayout(){
   else host.appendChild($("#sum-cust").parentElement);
 }
 $("#v-summary").addEventListener("click", e => { if (e.target.closest("#sum-cust")) openSumCust(); });
+let scFilter = "all";
+let scShowPreviews = true;
+let scSessionIds = null;
+const scExpanded = new Set();
+const scPreviewCache = new Map();
+
+function getSumPreview(id){
+  if (scPreviewCache.has(id)) return scPreviewCache.get(id);
+  const el = sumSec(id);
+  let html = "";
+  if (el){
+    const clone = el.cloneNode(true);
+    clone.hidden = false;
+    clone.removeAttribute("id");
+    clone.querySelectorAll("[id]").forEach(n => n.removeAttribute("id"));
+    clone.querySelectorAll(".section-h").forEach(n => n.remove());
+    html = clone.innerHTML.trim();
+  }
+  const res = html || `<div class="empty">No preview available yet.</div>`;
+  scPreviewCache.set(id, res);
+  return res;
+}
+
+function updateScBoxHeights(){
+  if (!scShowPreviews) return;
+  $$("#sc-list .dd-prev-box").forEach(box => {
+    const expBtn = box.closest(".dd-prev-wrap")?.querySelector("[data-scexp]");
+    if (box.classList.contains("expanded")){
+      box.classList.remove("short");
+      if (expBtn) expBtn.hidden = false;
+      return;
+    }
+    const isShort = box.scrollHeight <= 204;
+    box.classList.toggle("short", isShort);
+    if (expBtn) expBtn.hidden = isShort;
+  });
+}
+
 function renderSumList(){
   const L = state.summaryLayout;
-  $("#sc-list").innerHTML = L.map((it,i)=>{ const t = SUM_SECS.find(x=>x.id===it.id); if (!t) return "";
-    return `<div class="dash-item" data-scrow="${it.id}"><input type="checkbox" id="sc-${it.id}" data-scon="${it.id}" ${it.on?"checked":""}><label for="sc-${it.id}" class="body" style="margin:0;font-size:1rem;color:var(--text)"><span class="t" style="display:block">${esc(t.name)}</span><span class="s" style="display:block;font-weight:400">${esc(t.desc)}</span></label>
-      <button type="button" class="mv" data-scup="${i}" aria-label="Move ${esc(t.name)} up" ${i===0?"disabled":""}>${icon("up")}</button><button type="button" class="mv" data-scdown="${i}" aria-label="Move ${esc(t.name)} down" ${i===L.length-1?"disabled":""}>${icon("down")}</button></div>`; }).join("");
+  const valid = L.map((it, idx) => ({ it, idx, t: SUM_SECS.find(x => x.id === it.id) })).filter(x => x.t);
+  const onCount = valid.filter(x => x.it.on).length;
+  const offCount = valid.length - onCount;
+  const fltLabels = { all: `All (${valid.length})`, on: `Shown (${onCount})`, off: `Hidden (${offCount})` };
+  $$("#sc-filter [data-scflt]").forEach(btn => {
+    const k = btn.dataset.scflt;
+    btn.textContent = fltLabels[k] || k;
+    btn.setAttribute("aria-pressed", String(scFilter === k));
+  });
+  if ($("#sc-showprev")) $("#sc-showprev").setAttribute("aria-pressed", String(scShowPreviews));
+  const listEl = $("#sc-list");
+  listEl.classList.toggle("compact", !scShowPreviews);
+
+  let shown;
+  if (scFilter === "all"){
+    shown = valid;
+  } else {
+    if (!scSessionIds) scSessionIds = new Set(valid.filter(x => x.it.on === (scFilter === "on")).map(x => x.it.id));
+    shown = valid.filter(x => scSessionIds.has(x.it.id));
+  }
+  if (!shown.length){
+    listEl.innerHTML = `<div class="empty">${scFilter === "off" ? "All summary sections are currently shown." : "No sections shown. Switch to Hidden to enable some."}</div>`;
+    return;
+  }
+  const canMove = scFilter !== "off";
+  listEl.innerHTML = shown.map(({ it, idx, t }, vi) => {
+    const exp = scExpanded.has(it.id);
+    const prevHtml = getSumPreview(it.id);
+    const prevIdx = vi > 0 ? shown[vi - 1].idx : -1;
+    const nextIdx = vi < shown.length - 1 ? shown[vi + 1].idx : -1;
+    const acts = canMove ? `<div class="dd-acts"><button type="button" class="mv" data-scup="${idx}" data-swap="${prevIdx}" aria-label="Move ${esc(t.name)} up" ${prevIdx < 0 ? "disabled" : ""}>${icon("up")}</button><button type="button" class="mv" data-scdown="${idx}" data-swap="${nextIdx}" aria-label="Move ${esc(t.name)} down" ${nextIdx < 0 ? "disabled" : ""}>${icon("down")}</button></div>` : "";
+    return `<div class="dd-card${it.on ? " is-on" : ""}" data-scrow="${esc(it.id)}">
+      <div class="dd-head">
+        <input type="checkbox" id="sc-${esc(it.id)}" data-scon="${esc(it.id)}" ${it.on ? "checked" : ""}>
+        <label for="sc-${esc(it.id)}" class="body"><span class="dd-title-row"><span class="t">${esc(t.name)}</span><span class="dd-badge ${it.on ? "top6" : "off"}">${it.on ? "Shown" : "Hidden"}</span></span><span class="s" style="display:block">${esc(t.desc)}</span></label>
+        ${acts}
+      </div>
+      <div class="dd-prev-wrap">
+        <div class="dd-prev-bar">
+          <span class="dd-prev-tag">Live preview</span>
+          <button type="button" class="dd-prev-exp" data-scexp="${esc(it.id)}" aria-expanded="${exp}">${exp ? "Less" : "Full preview"}</button>
+        </div>
+        <div class="dd-prev-box${exp ? " expanded" : ""}"><div class="dd-prev-stage" inert aria-hidden="true">${prevHtml}</div></div>
+      </div>
+    </div>`;
+  }).join("");
+  requestAnimationFrame(updateScBoxHeights);
 }
-function openSumCust(){ ensureSum(); renderSumList(); openSheet($("#d-sumcust")); }
+function openSumCust(){
+  if (typeof dirty !== "undefined" && dirty.summary) renderSummary(true);
+  ensureSum();
+  scPreviewCache.clear();
+  scExpanded.clear();
+  scFilter = "all";
+  scSessionIds = null;
+  renderSumList();
+  openSheet($("#d-sumcust"));
+}
+$("#sc-filter")?.addEventListener("click", e => {
+  const b = e.target.closest("[data-scflt]"); if (!b) return;
+  scFilter = b.dataset.scflt;
+  scSessionIds = null;
+  renderSumList();
+});
+$("#sc-showprev")?.addEventListener("click", () => {
+  scShowPreviews = !scShowPreviews;
+  $("#sc-showprev").setAttribute("aria-pressed", String(scShowPreviews));
+  $("#sc-list").classList.toggle("compact", !scShowPreviews);
+  if (scShowPreviews) requestAnimationFrame(updateScBoxHeights);
+});
 function flipList(list, fn){
   // FLIP: remember where rows were, change the list, then animate rows from old to new spots
   const first = new Map([...list.children].map(el => [el.dataset.scrow || el.dataset.ddrow, el.getBoundingClientRect().top]));
@@ -4008,13 +4146,33 @@ function flipList(list, fn){
     el.animate([{transform:`translateY(${dy}px)`},{transform:"none"}], {duration:260, easing:"cubic-bezier(.22,1,.36,1)"}); });
 }
 $("#sc-list").addEventListener("click", e => {
-  let b, i, j;
-  if ((b = e.target.closest("[data-scup]"))) { i = +b.dataset.scup; j = i-1; } else if ((b = e.target.closest("[data-scdown]"))) { i = +b.dataset.scdown; j = i+1; } else return;
-  const L = state.summaryLayout; flipList($("#sc-list"), () => { [L[i], L[j]] = [L[j], L[i]]; renderSumList(); });
-  save(); applySumLayout(); $(`#sc-list [data-${b.dataset.scup!==undefined?"scup":"scdown"}="${j}"]`)?.focus(); buzz();
+  let b;
+  if ((b = e.target.closest("[data-scexp]"))){
+    const id = b.dataset.scexp;
+    const nowExp = !scExpanded.has(id);
+    if (nowExp) scExpanded.add(id); else scExpanded.delete(id);
+    const box = b.closest(".dd-prev-wrap")?.querySelector(".dd-prev-box");
+    if (box) { box.classList.toggle("expanded", nowExp); if (!nowExp) box.classList.remove("short"); }
+    b.setAttribute("aria-expanded", String(nowExp));
+    b.textContent = nowExp ? "Less" : "Full preview";
+    return;
+  }
+  if ((b = e.target.closest("[data-scup], [data-scdown]"))){
+    const isUp = b.hasAttribute("data-scup");
+    const i = +b.dataset[isUp ? "scup" : "scdown"];
+    const j = +b.dataset.swap;
+    if (isNaN(j) || j < 0 || j >= state.summaryLayout.length) return;
+    const L = state.summaryLayout;
+    flipList($("#sc-list"), () => { [L[i], L[j]] = [L[j], L[i]]; renderSumList(); });
+    save(); applySumLayout();
+    const sameBtn = $(`#sc-list [${isUp ? "data-scup" : "data-scdown"}="${j}"]`);
+    const oppBtn = $(`#sc-list [${isUp ? "data-scdown" : "data-scup"}="${j}"]`);
+    (sameBtn && !sameBtn.disabled ? sameBtn : oppBtn)?.focus();
+    buzz();
+  }
 });
-$("#sc-list").addEventListener("change", e => { const c = e.target.closest("[data-scon]"); if (!c) return; state.summaryLayout.find(x=>x.id===c.dataset.scon).on = c.checked; save(); applySumLayout(); buzz(); });
-$("#sc-reset").onclick = () => { const before = snapshot(); state.summaryLayout = SUM_DEFAULT.map(id=>({id, on:true})); save(); applySumLayout(); renderSumList(); toast("Summary reset", () => { restore(before, "Change undone"); applySumLayout(); renderSumList(); }); };
+$("#sc-list").addEventListener("change", e => { const c = e.target.closest("[data-scon]"); if (!c) return; state.summaryLayout.find(x=>x.id===c.dataset.scon).on = c.checked; save(); applySumLayout(); renderSumList(); buzz(); });
+$("#sc-reset").onclick = () => { const before = snapshot(); scPreviewCache.clear(); scSessionIds = null; state.summaryLayout = SUM_DEFAULT.map(id=>({id, on:true})); save(); applySumLayout(); renderSumList(); toast("Summary reset", () => { scPreviewCache.clear(); scSessionIds = null; restore(before, "Change undone"); applySumLayout(); renderSumList(); }); };
 const _renderSummary15 = renderSummary;
 renderSummary = function(){ _renderSummary15(); applySumLayout(); };
 
@@ -4420,7 +4578,7 @@ $("#st-fx").onchange = () => setPref("fx", $("#st-fx").value);
 
 /* ---------- test hook (only with ?test in the address) ---------- */
 if (/[?&]test\b/.test(location.search)) window.__pitaka = {
-  get state(){ return state; }, set state(v){ state = v; }, compute:() => compute(), evalExpr, occDates, processRecurring, recPaid, recSkip, planProgress, normalizeMoney, ensureP17, save, render, go, migrate, defaults, todayStr, parseReceipt, upcomingForReminders, smartGuess, lockCfg: () => lockCfg(), cycleInfo, dueNow, firstSpendable, inflNow, inflSummary, sanitizeImport, uiConfirm, uiPrompt, transactionsToCsv, parseCsvText, detectBankPreset, mapCsvRows, buildCategorySplitTxns, buildKkbSplitTxns, acctCurrency, toPhp, calcPromoAlerts, recordPriceSnapshot, historicalInvestDelta, calcEmergencyRunway, calcDebtPayoff, isEncryptedEnvelope, encryptState, decryptState, calcCashflowForecast, calcFinancialWarnings, calcHealthScore, calcMultiScenarioOutlook, evaluatePurchaseImpact, wishlistSummary
+  get state(){ return state; }, set state(v){ state = v; }, compute:() => compute(), evalExpr, occDates, processRecurring, recPaid, recSkip, planProgress, normalizeMoney, ensureP17, save, render, go, migrate, defaults, todayStr, parseReceipt, upcomingForReminders, smartGuess, lockCfg: () => lockCfg(), cycleInfo, dueNow, firstSpendable, inflNow, inflSummary, sanitizeImport, uiConfirm, uiPrompt, transactionsToCsv, parseCsvText, detectBankPreset, mapCsvRows, buildCategorySplitTxns, buildKkbSplitTxns, acctCurrency, toPhp, calcPromoAlerts, recordPriceSnapshot, historicalInvestDelta, calcEmergencyRunway, calcDebtPayoff, isEncryptedEnvelope, encryptState, decryptState, calcCashflowForecast, calcFinancialWarnings, calcHealthScore, calcMultiScenarioOutlook, evaluatePurchaseImpact, wishlistSummary, calcPaydaySplit, calcSpendHeatmap, activeFreezes, calcLeakInsights, calcWhatIf, calcSinkingSummary, calcYearInReview, calcBonusAllocator, parseQuickEntry, extractTags, applyBulkAction
 };
 
 /* ---------- amounts get thousands separators as you type ---------- */
@@ -5212,65 +5370,7 @@ async function getOcr(onProgress){
 }
 
 /* turn receipt text into amount, date, who, reference, source */
-const MONTHS = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,sept:9,oct:10,nov:11,dec:12};
-function parseReceipt(text){
-  const raw = String(text || ""), lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean), low = raw.toLowerCase();
-  const parseMoneyVal = s => {
-    const cleaned = String(s).replace(/[ ,]/g, "");
-    const v = parseFloat(cleaned);
-    if (!isFinite(v) || v <= 0 || v >= 1e8) return NaN;
-    if (/^\d{10,}$/.test(cleaned)) return NaN;
-    return v;
-  };
-  const money = s => {
-    const norm = String(s).replace(/[oO](?=\d)|(?<=\d)[oO]/g, "0");
-    let m = norm.match(/(?:php|₱)\s*([0-9]{1,3}(?:[ ,][0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)/i);
-    if (m) return parseMoneyVal(m[1]);
-    m = norm.match(/(?:p)?\s*([0-9]{1,3}(?:[ ,][0-9]{3})*(?:\.[0-9]{2})|[0-9]+\.[0-9]{2})/i);
-    return m ? parseMoneyVal(m[1]) : NaN;
-  };
-  // amount: prefer lines that say what was paid
-  const keys = [/total\s*amount\s*sent/i, /amount\s*sent/i, /total\s*amount/i, /amount\s*paid/i, /total\s*paid/i, /grand\s*total/i, /^total\b/i, /\bamount\b/i, /\btotal\b/i];
-  let amount = NaN;
-  for (const k of keys) { for (let i = 0; i < lines.length && isNaN(amount); i++) if (k.test(lines[i])) { amount = money(lines[i].replace(k, "")); if (isNaN(amount) && lines[i+1]) amount = money(lines[i+1]); } if (!isNaN(amount)) break; }
-  if (isNaN(amount)) {
-    const all = [...raw.matchAll(/(?:php|₱)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)/gi)].map(m => parseMoneyVal(m[1])).filter(v => !isNaN(v));
-    if (all.length) amount = Math.max(...all);
-  }
-  // date (support DD/MM/YYYY when first part > 12)
-  let date = null;
-  const ymdOk = (y, m, d) => { if (y < 100) y += 2000; const dt = new Date(y, m - 1, d); return dt.getMonth() === m - 1 && y >= 2015 ? ymd(dt) : null; };
-  let m;
-  if ((m = raw.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/i))) date = ymdOk(+m[3], MONTHS[m[1].toLowerCase()], +m[2]);
-  else if ((m = raw.match(/\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?,?\s+(\d{4})/i))) date = ymdOk(+m[3], MONTHS[m[2].toLowerCase()], +m[1]);
-  else if ((m = raw.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/))) date = ymdOk(+m[1], +m[2], +m[3]);
-  else if ((m = raw.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/))) {
-    const p1 = +m[1], p2 = +m[2], yr = +m[3];
-    date = p1 > 12 ? ymdOk(yr, p2, p1) : ymdOk(yr, p1, p2);
-  }
-  if (date && date > todayStr()) date = null;
-  // source and who
-  const source = /gcash|g-xchange|express send|gcredit|ggives|gsave|gcash ref/i.test(raw) ? "gcash" : /\bmaya\b|paymaya/i.test(raw) ? "maya" : /\b(bpi|bdo|unionbank|landbank|metrobank|security bank|rcbc|pnb|seabank|gotyme)\b/i.test(raw) ? "bank" : null;
-  let who = "";
-  for (let i = 0; i < lines.length && !who; i++) {
-    const l = lines[i];
-    const mm = l.match(/^(?:sent to|paid to|pay to|to|merchant|biller|recipient|store)\s*[:\-]?\s*(.+)$/i);
-    if (mm && mm[1] && !/\d{3,}/.test(mm[1])) who = mm[1];
-    else if (/^(sent to|paid to|merchant|biller|recipient)\s*[:\-]?$/i.test(l) && lines[i+1]) who = lines[i+1];
-  }
-  if (!who) { const head = lines.slice(0, 4).find(l => /^[A-Z][A-Z0-9 &'.,-]{3,}$/.test(l) && !/gcash|maya|receipt|transaction|successful|express send/i.test(l)); if (head) who = head; }
-  who = who.replace(/\s+/g, " ").replace(/[|]+/g, "").trim().slice(0, 40);
-  const ref = (raw.match(/ref(?:erence)?\.?\s*(?:no\.?|number|#)?\s*[:\-]?\s*([A-Z0-9][A-Z0-9 ]{5,24})/i) || [])[1]?.replace(/\s+/g, "").slice(0, 20) || "";
-  // category guess from who or keywords (word boundaries prevent "download" -> "load")
-  const hay = (who + " " + low);
-  const cat = /jollibee|mcdo|mcdonald|chowking|kfc|greenwich|mang inasal|\bfood\b|resto|\bcafe\b|coffee|bakery|grill|kitchen|7-eleven|ministop|grocery|puregold|savemore|sm hypermarket|robinsons supermarket/i.test(hay) ? "Food"
-    : /\bgrab\b|angkas|joyride|move it|\btaxi\b|\bbus\b|\bjeep\b|\bfare\b|\blrt\b|\bmrt\b|\bgas\b|\bfuel\b|petron|shell|caltex|seaoil/i.test(hay) ? "Transport"
-    : /meralco|electric|water|maynilad|manila water|pldt|converge|\bsky\b|internet|\bbill\b/i.test(hay) ? "Bills"
-    : /\bglobe\b|\bsmart\b|\btnt\b|tm load|\bload\b|\bdito\b/i.test(hay) ? "Load & data"
-    : /shopee|lazada|tiktok shop|zalora|\bmall\b|\bstore\b|\bshop\b/i.test(hay) ? "Shopping"
-    : /pharma|mercury|watsons|clinic|hospital|medical/i.test(hay) ? "Health" : null;
-  return {amount: isNaN(amount) ? null : m2(amount), date, who, ref, source, cat};
-}
+function parseReceipt(text){ return _parseReceipt(text, todayStr); }
 
 /* ---------- UI in the add sheet ---------- */
 (function scanUI(){
@@ -6048,7 +6148,15 @@ function buildOutlookContext(horizonDays = olHorizon){
   });
 
   const wish = wishlistSummary(state.wishlist || []);
-  return {ctx, forecast, warnings, health, scenarios, wish};
+  const meta = {
+    netWorthNow,
+    baseMonthlySpend,
+    discMonthly,
+    monthlySaveTarget,
+    blendedRatePct: infl && infl.total > 0 ? infl.blended : 4,
+    upcomingEvents
+  };
+  return {ctx, forecast, warnings, health, scenarios, wish, meta};
 }
 
 function forecastSvg(fc){
@@ -6150,7 +6258,7 @@ function wishCountdown(unlockAt){
 }
 
 INSIGHT.outlook = function(){
-  const {ctx, forecast, warnings, health, scenarios, wish} = buildOutlookContext(olHorizon);
+  const {ctx, forecast, warnings, health, scenarios, wish, meta} = buildOutlookContext(olHorizon);
   const tone = ctx.tone;
   const sevLabel = {critical: "Critical", warn: "Watch", info: "Tip"};
   const pillarsHtml = health.pillars.map(p => {
@@ -6159,8 +6267,26 @@ INSIGHT.outlook = function(){
     return `<div class="ol-pillar"><span class="p-name">${esc(p.label)}</span><div class="bar"><i style="width:${pct}%;background:${col}"></i></div><span class="p-val">${p.score}/${p.max}</span></div>`;
   }).join("");
 
-  const warnsHtml = warnings.length
-    ? `<div class="warn-list">${warnings.map(w => `<div class="warn-item ${w.severity}"><div class="body"><div class="t"><span class="warn-sev ${w.severity}">${sevLabel[w.severity]||"Tip"}</span>${esc(w.title)}</div><div class="s">${esc(w.detail)}</div></div>${w.actionLabel && w.actionAttr ? `<button type="button" class="btn sm" ${w.actionAttr}>${esc(w.actionLabel)}</button>` : ""}</div>`).join("")}</div>`
+  const activeFrz = activeFreezes(state.freezes || [], todayStr());
+  const frzWarnings = [];
+  const todayMk = todayStr().slice(0, 7);
+  for (const f of activeFrz){
+    const hit = state.txns.filter(t => t.type === "expense" && t.category === f.category && t.date.slice(0, 7) === todayMk && t.date >= (f.since || todayMk + "-01")).reduce((s, t) => s + txnPhpAmt(t), 0);
+    if (hit > 0){
+      frzWarnings.push({
+        id: "freeze_" + f.category,
+        severity: "critical",
+        title: `${f.category} freeze broken (+${peso(hit, 0)})`,
+        detail: `You froze ${f.category} until ${fmtDate(f.until, true)}. Pause spending here to get back on track.`,
+        actionLabel: "Unfreeze",
+        actionAttr: `data-unfreeze="${esc(f.id)}"`
+      });
+    }
+  }
+  const allWarnings = [...frzWarnings, ...warnings];
+
+  const warnsHtml = allWarnings.length
+    ? `<div class="warn-list">${allWarnings.map(w => `<div class="warn-item ${w.severity}"><div class="body"><div class="t"><span class="warn-sev ${w.severity}">${sevLabel[w.severity]||"Tip"}</span>${esc(w.title)}</div><div class="s">${esc(w.detail)}</div></div>${w.actionLabel && w.actionAttr ? `<button type="button" class="btn sm" ${w.actionAttr}>${esc(w.actionLabel)}</button>` : ""}</div>`).join("")}</div>`
     : `<div class="empty">No active warnings. Your spending, buffers, and utilization look healthy.</div>`;
 
   const scHtml = [
@@ -6178,11 +6304,30 @@ INSIGHT.outlook = function(){
     ? `<div class="list">${activeWish.map(it => `<div class="wish-row"><div class="body"><div class="t">${esc(it.name || it.category || "Planned buy")} · ${esc(pesoShort(it.amount))}</div><div class="s">${esc(it.category || "Other")} · ${esc(wishCountdown(it.unlockAt))}</div></div><div class="wish-acts"><button type="button" class="btn sm primary" data-wish-skip="${esc(it.id)}">Skip &amp; save</button><button type="button" class="btn sm" data-wish-buy="${esc(it.id)}">Buy</button><button type="button" class="btn sm" data-wish-del="${esc(it.id)}" aria-label="Remove">${icon("x", 15)}</button></div></div>`).join("")}</div>`
     : `<p class="hint">Nothing parked right now. Tap <b>Park 48h</b> when a warning triggers on a new expense.</p>`;
 
+  const hm = calcSpendHeatmap({ txns: state.txns, mk: todayMk, safePerDay: forecast.safePerDay, todayStr: todayStr(), txnPhpAmt });
+  const hmCells = Array.from({ length: hm.firstDow }, () => `<span class="hm-cell pad" aria-hidden="true"></span>`).join("")
+    + hm.days.map(d => `<span class="hm-cell ${d.level}${d.isToday ? " today" : ""}" title="${esc(d.ds)}: ${esc(peso(d.spent, 0))}">${d.day}</span>`).join("");
+
+  const frzActiveHtml = activeFrz.length
+    ? `<div class="frz-chips">${activeFrz.map(f => `<span class="frz-pill">${esc(f.category)} frozen until ${esc(fmtDate(f.until, true))}<button type="button" data-unfreeze="${esc(f.id)}" aria-label="Remove ${esc(f.category)} freeze">${icon("x", 13)}</button></span>`).join("")}</div>`
+    : "";
+  const frzQuickHtml = `<div class="frz-chips">
+    ${[["Shopping", 7], ["Fun", 7], ["Food", 3]].filter(([c]) => !activeFrz.some(f => f.category === c)).map(([c, d]) => `<button type="button" class="chip" data-freeze-cat="${esc(c)}" data-freeze-days="${d}">Freeze ${esc(c)} ${d}d</button>`).join("")}
+  </div>`;
+
+  const leaks = calcLeakInsights({ txns: state.txns, todayStr: todayStr(), txnPhpAmt });
+  const leaksHtml = leaks.alerts.length
+    ? `<div class="leak-card">${leaks.alerts.map(a => `<div class="leak-row"><div class="t">${esc(a.title)}</div><div class="s">${esc(a.detail)}</div></div>`).join("")}</div>`
+    : `<p class="hint">No big repeat leaks or weekend spikes spotted in the last 30 days.</p>`;
+
   const scoreCls = health.score < 55 ? "bad" : health.score < 70 ? "warn" : "";
 
   return ["Money outlook", `
-    <div class="ol-tones" role="group" aria-label="Warning tone">
-      ${[["calm","Calm"],["direct","Direct"],["strict","Strict"]].map(([k,l]) => `<button type="button" class="chip" data-tone="${k}" aria-pressed="${tone===k}">${l}</button>`).join("")}
+    <div class="ol-tones" role="group" aria-label="Warning tone" style="justify-content:space-between;align-items:center">
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${[["calm","Calm"],["direct","Direct"],["strict","Strict"]].map(([k,l]) => `<button type="button" class="chip" data-tone="${k}" aria-pressed="${tone===k}">${l}</button>`).join("")}
+      </div>
+      <button type="button" class="btn sm" data-copy-digest>Copy digest</button>
     </div>
     <div class="outlook-card ${scoreCls}" style="cursor:default">
       <div class="ol-top">
@@ -6190,15 +6335,37 @@ INSIGHT.outlook = function(){
           <div class="ol-score">${health.score}</div>
           <div><div class="ol-grade">${esc(health.grade)} · ${esc(health.label)}</div><div class="ol-sub">Out of 100 across 5 habits</div></div>
         </div>
-        <button type="button" class="btn sm primary" data-afford>Can I afford it?</button>
+        <div class="ol-head-acts">
+          <button type="button" class="btn sm" data-whatif>Stress test</button>
+          <button type="button" class="btn sm primary" data-afford>Can I afford it?</button>
+        </div>
       </div>
       <div class="ol-pillars">${pillarsHtml}</div>
-      <div class="ol-streak"><span>No-spend days: <b>${health.noSpendDays}/${health.dayOfMonth}</b></span><span>Current streak: <b>${health.noSpendStreak}d</b></span></div>
+      <div class="ol-streak"><span>No-spend days: <b>${health.noSpendDays}/${health.dayOfMonth}</b></span><span>Current streak: <b>${health.noSpendStreak}d</b></span><span>Over safe/day: <b>${hm.overDays}d</b></span></div>
     </div>
 
     <div class="section" style="margin-top:var(--s-5)">
-      <div class="section-h"><h2>Active warnings (${warnings.length})</h2></div>
+      <div class="section-h"><h2>Active warnings (${allWarnings.length})</h2></div>
       ${warnsHtml}
+    </div>
+
+    <div class="section" style="margin-top:var(--s-5)">
+      <div class="section-h"><h2>No-spend calendar &amp; freezes</h2></div>
+      <div class="hm-head"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div>
+      <div class="hm-grid" role="img" aria-label="${esc(monthName(todayMk))} spending heatmap: ${hm.noSpendDays} no-spend days">${hmCells}</div>
+      <div class="hm-legend">
+        <span><i style="background:color-mix(in oklch,var(--brand) 22%,var(--surface))"></i>₱0</span>
+        <span><i style="background:color-mix(in oklch,var(--brand) 11%,var(--surface))"></i>Under safe/day</span>
+        <span><i style="background:color-mix(in oklch,var(--interest) 22%,var(--surface))"></i>Near cap</span>
+        <span><i style="background:color-mix(in oklch,var(--neg) 22%,var(--surface))"></i>Over cap</span>
+      </div>
+      ${frzActiveHtml}
+      ${frzQuickHtml}
+    </div>
+
+    <div class="section" style="margin-top:var(--s-5)">
+      <div class="section-h"><h2>Spending leaks &amp; habits (30d)</h2></div>
+      ${leaksHtml}
     </div>
 
     <div class="section" style="margin-top:var(--s-5)">
@@ -6210,7 +6377,7 @@ INSIGHT.outlook = function(){
         <div class="kpi"><div class="k">Run-out alert</div><div class="v ${forecast.daysUntilZero!==null?"neg":"pos"}">${forecast.daysUntilZero !== null ? `${forecast.daysUntilZero}d` : "Safe"}</div></div>
       </div>
       ${forecastSvg(forecast)}
-      <p class="note">Projects liquid cash using ~${esc(peso(forecast.dailySpendRate, 0))}/day variable spending plus upcoming scheduled bills, income, and card due dates.</p>
+      <p class="note">Projects liquid cash using ~${esc(peso(forecast.dailySpendRate, 0))}/day variable spending plus upcoming scheduled bills, income, and card due dates.${meta?.blendedRatePct ? "" : ""}</p>
     </div>
 
     <div class="section" style="margin-top:var(--s-5)">
@@ -6259,12 +6426,21 @@ function updateTxnGuard(){
   const res = evaluatePurchaseImpact({
     amount: amtPhp, category: tcat, accountId: fromId, isMonthly: false, tone: ctx.tone
   }, ctx);
-  box.className = `guard-box ${res.verdict}`;
-  const ic = res.verdict === "danger" ? "alert" : res.verdict === "caution" ? "clock" : "check";
-  const reasons = res.reasons.slice(0, 2).map(r => `<li>${esc(r)}</li>`).join("");
-  const coolBtn = (res.verdict !== "safe" && !editingTx)
+  const frz = checkFreezeViolation(tcat, state.freezes || [], todayStr());
+  let verdict = res.verdict;
+  let headline = res.headline;
+  const reasonsList = [...res.reasons];
+  if (frz){
+    verdict = "danger";
+    headline = `${tcat} is frozen until ${fmtDate(frz.until, true)}`;
+    reasonsList.unshift(`You activated a spending freeze on ${tcat}. Skip it or Park 48h.`);
+  }
+  box.className = `guard-box ${verdict}`;
+  const ic = verdict === "danger" ? "alert" : verdict === "caution" ? "clock" : "check";
+  const reasons = reasonsList.slice(0, 2).map(r => `<li>${esc(r)}</li>`).join("");
+  const coolBtn = (verdict !== "safe" && !editingTx)
     ? `<div class="guard-act"><button type="button" class="btn sm" id="t-cooloff">${icon("clock", 15)} Park 48h</button></div>` : "";
-  box.innerHTML = `<div class="guard-head">${icon(ic)}<span>${esc(res.headline)}</span></div>${reasons ? `<ul class="guard-list">${reasons}</ul>` : ""}${coolBtn}`;
+  box.innerHTML = `<div class="guard-head">${icon(ic)}<span>${esc(headline)}</span></div>${reasons ? `<ul class="guard-list">${reasons}</ul>` : ""}${coolBtn}`;
   box.hidden = false;
   const cb = $("#t-cooloff");
   if (cb) cb.onclick = () => {
@@ -6337,10 +6513,453 @@ $("#af2-buy")?.addEventListener("click", () => {
   if (cat) { tcat = cat; renderCats(); updateTxnGuard(); }
 });
 
-/* ---------- Outlook clicks & settings ---------- */
-document.addEventListener("click", e => {
+/* ---------- Phase 6: Payday "Pay Yourself First" Auto-Split ---------- */
+let pdRows = [];
+function renderPaydayRows(){
+  const host = $("#pd-rows"), sum = $("#pd-summary");
+  if (!host) return;
+  const total = num($("#pd-amt").value) || 0;
+  const fromId = $("#pd-from").value;
+  const split = calcPaydaySplit({ amount: total, fromId, plan: state.plan || [], accounts: state.accounts });
+  pdRows = split.rows;
+  if (!pdRows.length){
+    host.innerHTML = `<div class="empty">Add a savings, MP2, or investment account (or link accounts in your monthly plan) to auto-split paydays.</div>`;
+    sum.textContent = "";
+    return;
+  }
+  host.innerHTML = pdRows.map((r, i) => `<div class="pd-row">
+    <input type="checkbox" data-pdon="${i}" ${r.selected ? "checked" : ""} aria-label="Include ${esc(r.label)}">
+    <div><div class="t">${esc(r.label)}</div><div class="s">→ ${esc(r.toName)}</div></div>
+    <input type="text" inputmode="decimal" data-pdamt="${i}" value="${r.amount.toFixed(2)}" aria-label="Amount for ${esc(r.label)}">
+  </div>`).join("");
+  updatePaydaySummary();
+}
+function updatePaydaySummary(){
+  const total = num($("#pd-amt").value) || 0;
+  let alloc = 0;
+  $$("#pd-rows .pd-row").forEach((el, i) => {
+    const on = el.querySelector("[data-pdon]")?.checked;
+    const val = num(el.querySelector("[data-pdamt]")?.value) || 0;
+    if (pdRows[i]) { pdRows[i].selected = !!on; pdRows[i].amount = val; }
+    if (on && val > 0) alloc += val;
+  });
+  const left = total - alloc;
+  if ($("#pd-summary")){
+    $("#pd-summary").innerHTML = `Moving <b>${esc(peso(alloc))}</b> · Left to spend: <b class="${left < 0 ? "neg" : ""}">${esc(peso(left))}</b>`;
+  }
+}
+function openPayday(pre = {}){
+  const spendables = state.accounts.filter(a => !isDebt(a));
+  if (!spendables.length){ toast("Add an account first."); return; }
+  const defFrom = pre.fromId && acctById(pre.fromId) ? pre.fromId : (firstSpendable()?.id || spendables[0].id);
+  $("#pd-from").innerHTML = acctOptions(defFrom);
+  $("#pd-from").value = defFrom;
+  const defAmt = Number(pre.amount) > 0 ? Number(pre.amount) : (typeof avgIncome === "function" ? avgIncome() : 0);
+  $("#pd-amt").value = defAmt > 0 ? defAmt.toFixed(2) : "";
+  renderPaydayRows();
+  openSheet($("#d-payday"));
+}
+$("#pd-amt")?.addEventListener("input", renderPaydayRows);
+$("#pd-from")?.addEventListener("change", renderPaydayRows);
+$("#pd-rows")?.addEventListener("input", updatePaydaySummary);
+$("#pd-rows")?.addEventListener("change", updatePaydaySummary);
+$("#pd-form")?.addEventListener("submit", e => {
+  e.preventDefault();
+  updatePaydaySummary();
+  const fromId = $("#pd-from").value;
+  const chosen = pdRows.filter(r => r.selected && r.amount > 0 && r.toId && r.toId !== fromId);
+  if (!chosen.length){ toast("Select at least one transfer above ₱0."); return; }
+  const before = snapshot();
+  const today = todayStr();
+  const nowTs = Date.now();
+  const fromC = acctCurrency(acctById(fromId));
+  chosen.forEach((r, i) => {
+    const toC = acctCurrency(acctById(r.toId));
+    const tx = { id: uid(), ts: nowTs + i, type: "transfer", from: fromId, to: r.toId, amount: m2(r.amount), date: today, note: `Payday: ${r.label}` };
+    if (fromC === "USD" || toC === "USD") tx.fx = fxNow();
+    state.txns.push(tx);
+  });
+  save(); render(); refreshOpenSheets();
+  $("#d-payday").close();
+  toast(`Payday split: ${chosen.length} transfer${chosen.length === 1 ? "" : "s"} saved`, () => { restore(before, "Payday split undone"); refreshOpenSheets(); });
+});
+
+/* ---------- Phase 6: Interactive What-If Stress Tester ---------- */
+function renderWhatIf(){
+  const box = $("#wi-res"); if (!box) return;
+  const inst = Number($("#wi-inst").value) || 0;
+  const cut = Number($("#wi-cut").value) || 0;
+  const incD = Number($("#wi-inc").value) || 0;
+  const pause = Number($("#wi-pause").value) || 0;
+  $("#wi-inst-v").textContent = peso(inst, 0);
+  $("#wi-cut-v").textContent = `${cut}%`;
+  $("#wi-inc-v").textContent = `${incD >= 0 ? "+" : ""}${peso(incD, 0)}`;
+  $("#wi-pause-v").textContent = `${pause} mo`;
+
+  const {ctx, forecast, scenarios, meta} = buildOutlookContext(90);
+  const res = calcWhatIf({
+    baseCtx: ctx,
+    baseForecast: forecast,
+    baseScenarios: scenarios,
+    netWorthNow: meta.netWorthNow,
+    monthlyIncome: ctx.expectedMonthIncome,
+    monthlySpend: meta.baseMonthlySpend,
+    discretionarySpend: meta.discMonthly,
+    planSavings: meta.monthlySaveTarget,
+    blendedRatePct: meta.blendedRatePct,
+    upcomingEvents: meta.upcomingEvents,
+    todayStr: todayStr(),
+    installmentMonthly: inst,
+    cutWantsPct: cut,
+    incomeDelta: incD,
+    incomePauseMonths: pause
+  });
+
+  const dCls = v => v > 0 ? "pos" : v < 0 ? "neg" : "";
+  box.innerHTML = `<div class="wi-grid">
+    <div class="wi-card"><div class="k">90d lowest cash</div><div class="v ${res.forecast90.troughBalance < 0 ? "neg" : ""}">${esc(pesoShort(res.forecast90.troughBalance))}</div><div class="wi-delta ${dCls(res.forecast90.troughBalance - res.baseTrough90)}">${res.forecast90.troughBalance - res.baseTrough90 >= 0 ? "+" : ""}${esc(pesoShort(res.forecast90.troughBalance - res.baseTrough90))} vs now</div></div>
+    <div class="wi-card"><div class="k">Emergency runway</div><div class="v">${res.runwayMonths === null ? "—" : `${res.runwayMonths.toFixed(1)} mo`}</div><div class="wi-delta">${pause > 0 ? `After ${pause}mo pause: ${esc(pesoShort(res.afterPauseCash))}` : `Net ${res.adjMonthlyNet >= 0 ? "+" : ""}${esc(pesoShort(res.adjMonthlyNet))}/mo`}</div></div>
+    <div class="wi-card"><div class="k">1-year net worth</div><div class="v">${esc(pesoShort(res.scenarios.current.nw1y))}</div><div class="wi-delta ${dCls(res.nw1yDelta)}">${res.nw1yDelta >= 0 ? "+" : ""}${esc(pesoShort(res.nw1yDelta))}</div></div>
+    <div class="wi-card"><div class="k">5-year net worth</div><div class="v">${esc(pesoShort(res.scenarios.current.nw5y))}</div><div class="wi-delta ${dCls(res.nw5yDelta)}">${res.nw5yDelta >= 0 ? "+" : ""}${esc(pesoShort(res.nw5yDelta))}</div></div>
+  </div>
+  ${forecastSvg(res.forecast90)}`;
+}
+function openWhatIf(){
+  renderWhatIf();
+  openSheet($("#d-whatif"), true);
+}
+["wi-inst","wi-cut","wi-inc","wi-pause"].forEach(id => $("#"+id)?.addEventListener("input", renderWhatIf));
+$("#wi-reset")?.addEventListener("click", () => {
+  $("#wi-inst").value = 0; $("#wi-cut").value = 0; $("#wi-inc").value = 0; $("#wi-pause").value = 0;
+  renderWhatIf();
+});
+$("#wi-presets")?.addEventListener("click", e => {
+  const b = e.target.closest("[data-wip]"); if (!b) return;
+  const k = b.dataset.wip;
+  $("#wi-inst").value = k === "inst2500" ? 2500 : 0;
+  $("#wi-cut").value = k === "cut20" ? 20 : 0;
+  $("#wi-inc").value = 0;
+  $("#wi-pause").value = k === "pause2" ? 2 : 0;
+  renderWhatIf();
+});
+
+/* ---------- Phase 6: Sinking Funds (irregular yearly bills) ---------- */
+const SINK_PRESETS = [["LTO / Car PMS", 8000], ["Insurance", 15000], ["Gifts / Holidays", 10000], ["Travel", 20000], ["Tuition / School", 25000]];
+let skEditing = null;
+function sinkingHtml(){
+  const s = calcSinkingSummary(state.sinkingFunds || [], todayStr());
+  const rows = s.funds.map(f => `<div class="sk-card">
+    <div class="sk-head">
+      <div class="t">${esc(f.name)}</div>
+      <span class="tag ${f.status === "overdue" ? "red" : ""}">${f.status === "funded" ? "Funded" : f.status === "overdue" ? "Past due" : f.status === "urgent" ? "Due soon" : `Set aside ${esc(pesoShort(f.monthlyNeed))}/mo`}</span>
+    </div>
+    <div class="bar" style="height:7px;margin-top:8px"><i style="width:${f.pct}%;background:${f.status === "overdue" ? "var(--neg)" : "var(--brand)"}"></i></div>
+    <div class="sk-meta">${esc(pesoShort(f.saved))} of ${esc(pesoShort(f.target))} · ${f.dueDate ? `Due ${esc(fmtDate(f.dueDate, true))}` : "No due date"}</div>
+    <div class="sk-acts"><button type="button" class="btn sm primary" data-sktop="${esc(f.id)}">+ Top up</button><button type="button" class="btn sm" data-skedit="${esc(f.id)}">Edit</button></div>
+  </div>`).join("");
+  const sumNote = s.funds.length ? `<p class="hint" style="margin:0 0 var(--s-2)">Total monthly set-aside: <b>${esc(peso(s.totalMonthlyNeed, 0))}/mo</b> (${esc(pesoShort(s.totalSaved))} saved of ${esc(pesoShort(s.totalTarget))})</p>` : "";
+  return `<div class="section"><div class="section-h"><h2>Sinking funds</h2><button type="button" class="link" data-skadd>Add fund</button></div>${sumNote}${rows || `<div class="empty">Plan ahead for annual bills like LTO, insurance, or gifts.<div class="btns"><button type="button" class="btn primary" data-skadd>Add sinking fund</button></div></div>`}</div>`;
+}
+function updateSkHint(){
+  const t = num($("#sk-target").value) || 0, sv = num($("#sk-saved").value) || 0, d = $("#sk-due").value;
+  if (!(t > 0)) { $("#sk-hint").textContent = ""; return; }
+  const info = calcSinkingFund({ target: t, saved: sv, dueDate: d }, todayStr());
+  $("#sk-hint").textContent = info.remaining <= 0 ? "Fully funded!" : `Save about ${peso(info.monthlyNeed, 0)}/month to hit ${peso(t, 0)}${d ? ` by ${fmtDate(d, true)}` : ""}.`;
+}
+function openSinking(id){
+  skEditing = id ? (state.sinkingFunds || []).find(x => x.id === id) : null;
+  const f = skEditing || {};
+  $("#sk-title").textContent = skEditing ? "Edit sinking fund" : "New sinking fund";
+  $("#sk-del").hidden = !skEditing;
+  $("#sk-name").value = f.name || "";
+  $("#sk-target").value = f.target > 0 ? String(f.target) : "";
+  $("#sk-saved").value = f.saved > 0 ? String(f.saved) : "0";
+  $("#sk-due").value = f.dueDate || ymd(addDays(new Date(), 180));
+  $("#sk-yearly").checked = f.yearly !== false;
+  $("#sk-err").textContent = "";
+  $("#sk-presets").innerHTML = skEditing ? "" : SINK_PRESETS.map(([n, a]) => `<button type="button" class="chip" data-skpre="${esc(n)}" data-skamt="${a}">${esc(n)}</button>`).join("");
+  updateSkHint();
+  openSheet($("#d-sinking"));
+}
+$("#sk-presets")?.addEventListener("click", e => {
+  const b = e.target.closest("[data-skpre]"); if (!b) return;
+  $("#sk-name").value = b.dataset.skpre;
+  $("#sk-target").value = b.dataset.skamt;
+  updateSkHint();
+});
+["sk-target","sk-saved","sk-due"].forEach(id => $("#"+id)?.addEventListener("input", updateSkHint));
+$("#sk-form")?.addEventListener("submit", e => {
+  e.preventDefault();
+  const name = $("#sk-name").value.trim();
+  const target = num($("#sk-target").value) || 0;
+  const saved = Math.max(0, num($("#sk-saved").value) || 0);
+  const dueDate = $("#sk-due").value || "";
+  if (!name) { $("#sk-err").textContent = "Enter a name."; return; }
+  if (!(target > 0)) { $("#sk-err").textContent = "Enter a target above ₱0."; return; }
+  const before = snapshot();
+  if (!Array.isArray(state.sinkingFunds)) state.sinkingFunds = [];
+  if (skEditing){
+    Object.assign(skEditing, { name: name.slice(0, 60), target: m2(target), saved: m2(saved), dueDate, yearly: $("#sk-yearly").checked });
+  } else {
+    state.sinkingFunds.push({ id: uid(), name: name.slice(0, 60), target: m2(target), saved: m2(saved), dueDate, yearly: $("#sk-yearly").checked });
+  }
+  save(); render(); $("#d-sinking").close();
+  toast(skEditing ? "Sinking fund updated" : "Sinking fund added", () => restore(before, "Change undone"));
+});
+$("#sk-del")?.addEventListener("click", () => {
+  if (!skEditing) return;
+  const before = snapshot();
+  state.sinkingFunds = (state.sinkingFunds || []).filter(x => x.id !== skEditing.id);
+  save(); render(); $("#d-sinking").close();
+  toast("Sinking fund deleted", () => restore(before, "Restored"));
+});
+
+/* ---------- Phase 6: Year-in-Review & 13th-Month / Bonus Allocator ---------- */
+function renderBonusBox(amount){
+  const host = $("#yr-bonus-res"); if (!host) return;
+  const amt = num(amount) || 0;
+  if (!(amt > 0)){ host.innerHTML = `<p class="hint" style="margin:6px 0 0">Enter a bonus or 13th-month amount to get a smart debt-first allocation.</p>`; return; }
+  const rw = calcEmergencyRunway(state, calc, avgMonthlySpend());
+  const gap = Math.max(0, (rw.target6 || 0) - (rw.liquid || 0));
+  const debtTotal = activeDebtsList().reduce((s, d) => s + d.balance, 0);
+  const res = calcBonusAllocator(amt, { emergencyGap: gap, debtTotal });
+  host.innerHTML = res.buckets.map(b => `<div class="bonus-row"><div><div class="t">${esc(b.label)} <span class="tag">${b.pct}%</span></div><div class="s">${esc(b.note)}</div></div><div class="amt">${esc(peso(b.amount, 0))}</div></div>`).join("");
+}
+function renderYearReview(year){
+  const data = calcYearInReview({ state, calc, year, txnPhpAmt });
+  $("#yr-select").innerHTML = data.availableYears.map(y => `<option value="${y}"${y === data.year ? " selected" : ""}>${y}</option>`).join("");
+  const maxBar = Math.max(1, ...data.months.map(m => Math.max(m.inc, m.exp)));
+  const mLabels = ["J","F","M","A","M","J","J","A","S","O","N","D"];
+  const barsHtml = data.months.map((m, i) => `<div class="yr-col" title="${esc(monthName(m.mk, false))}: +${esc(pesoShort(m.inc))} / −${esc(pesoShort(m.exp))}"><div class="yr-pair"><i style="height:${Math.round(m.inc/maxBar*100)}%;background:var(--brand)"></i><i style="height:${Math.round(m.exp/maxBar*100)}%;background:var(--neg)"></i></div><span>${mLabels[i]}</span></div>`).join("");
+  const catHtml = data.topCategories.length
+    ? `<div class="list">${data.topCategories.map(c => barRow(c.name, `${esc(pesoShort(c.total))} (${c.share}%)`, c.share / 100, catColor(c.name))).join("")}</div>`
+    : `<p class="hint">No spending recorded for ${esc(data.year)}.</p>`;
+  const prevBonus = $("#yr-bonus")?.value || "";
+  $("#yr-body").innerHTML = `
+    <div class="kpis" style="margin-bottom:var(--s-3)">
+      <div class="kpi"><div class="k">Income</div><div class="v pos">${esc(pesoShort(data.income))}</div></div>
+      <div class="kpi"><div class="k">Spending</div><div class="v neg">${esc(pesoShort(data.spent))}</div></div>
+      <div class="kpi"><div class="k">Saved</div><div class="v ${data.saved < 0 ? "neg" : ""}">${esc(pesoShort(data.saved))}</div><div class="s">${data.savingsRate === null ? "No income yet" : `${data.savingsRate}% savings rate`}</div></div>
+      <div class="kpi"><div class="k">Interest + div.</div><div class="v gain">${esc(pesoShort(data.estInterest + data.dividends))}</div><div class="s">${esc(pesoShort(data.dividends))} dividends</div></div>
+    </div>
+    <div class="section"><div class="section-h"><h2>Month by month</h2></div><div class="yr-bars">${barsHtml}</div><div class="legend"><span><i style="background:var(--brand)"></i>Income</span><span><i style="background:var(--neg)"></i>Spending</span></div></div>
+    ${data.bestMonth || data.highestSpendMonth ? `<p class="hint" style="margin-top:var(--s-2)">${data.bestMonth ? `Best month: <b>${esc(monthName(data.bestMonth.mk, false))}</b> (${data.bestMonth.net >= 0 ? "+" : ""}${esc(pesoShort(data.bestMonth.net))}). ` : ""}${data.highestSpendMonth ? `Highest spend: <b>${esc(monthName(data.highestSpendMonth.mk, false))}</b> (${esc(pesoShort(data.highestSpendMonth.exp))}).` : ""}</p>` : ""}
+    <div class="section" style="margin-top:var(--s-4)"><div class="section-h"><h2>Top categories</h2></div>${catHtml}</div>
+    <div class="section" style="margin-top:var(--s-4)">
+      <div class="section-h"><h2>13th-month / bonus splitter</h2></div>
+      <div class="bonus-box">
+        <label for="yr-bonus" style="margin-top:0">Bonus amount (₱)</label>
+        <input id="yr-bonus" inputmode="decimal" placeholder="e.g. 30000" value="${esc(prevBonus)}">
+        <div id="yr-bonus-res" style="margin-top:var(--s-2)"></div>
+      </div>
+    </div>`;
+  $("#yr-bonus")?.addEventListener("input", e => renderBonusBox(e.target.value));
+  renderBonusBox(prevBonus);
+}
+function openYearReview(year){
+  renderYearReview(year || todayStr().slice(0, 4));
+  openSheet($("#d-yearreview"));
+}
+$("#yr-select")?.addEventListener("change", e => renderYearReview(e.target.value));
+
+/* ---------- Phase 6: One-line Quick Add / SMS paste inside #d-txn ---------- */
+function applyQuickParse(){
+  const inp = $("#t-quick-in"); if (!inp) return;
+  const txt = inp.value.trim(); if (!txt) return;
+  const res = parseQuickEntry(txt, { accounts: state.accounts, categories: state.categories, todayStr: todayStr() });
+  if (!res.ok){ toast("Couldn’t find an amount — try e.g. \"grab 185 gcash\""); return; }
+  setType(res.type);
+  $("#t-amt").value = res.amount.toFixed(2);
+  formatMoneyInput($("#t-amt"));
+  if (res.fromId && acctById(res.fromId)) { $("#t-from").value = res.fromId; $("#t-from").dispatchEvent(new Event("change")); }
+  if (res.toId && acctById(res.toId)) { $("#t-to").value = res.toId; $("#t-to").dispatchEvent(new Event("change")); }
+  if (res.category && res.type !== "transfer") { tcat = res.category; renderCats(); }
+  if (res.date) setDate(res.date);
+  $("#t-note").value = res.note || "";
+  inp.value = "";
+  updateFxHint(); updateTxnGuard();
+  toast(`Filled ${res.type}: ${peso(res.amount)}`);
+}
+$("#t-quick-go")?.addEventListener("click", applyQuickParse);
+$("#t-quick-in")?.addEventListener("keydown", e => {
+  if (e.key === "Enter"){ e.preventDefault(); applyQuickParse(); }
+});
+
+/* ---------- Phase 6: Plan -> Goals sinking funds & Plan -> Month payday button ---------- */
+const _goalsHtml49 = goalsHtml;
+goalsHtml = function(){
+  const h = _goalsHtml49();
+  const mark = '<div class="section"><div class="section-h"><h2>Where you’ll be</h2></div>';
+  return h.includes(mark) ? h.replace(mark, sinkingHtml() + mark) : h + sinkingHtml();
+};
+const _renderPlanPage49 = renderPlanPage;
+renderPlanPage = function(){
+  _renderPlanPage49();
+  if (planTab === "month" && $("#pl-body")){
+    const editBtn = $("#pl-body [data-editplan]");
+    if (editBtn && !$("#pl-body [data-payday]")){
+      editBtn.insertAdjacentHTML("afterend", `<button type="button" class="btn" data-payday>Payday split</button>`);
+    }
+  }
+};
+
+/* ---------- Phase 6: Activity #tags filter & Bulk edit ---------- */
+let afTag = "", bulkMode = false;
+const bulkSel = new Set();
+function renderActTags(){
+  const host = $("#act-tags"); if (!host) return;
+  const tags = collectAllTags(state.txns, txnPhpAmt);
+  if (!tags.length){ host.hidden = true; host.innerHTML = ""; return; }
+  host.hidden = false;
+  host.innerHTML = tags.slice(0, 14).map(tg => `<button type="button" class="chip" data-tagflt="${esc(tg.tag)}" aria-pressed="${afTag === tg.tag}">#${esc(tg.tag)} · ${esc(pesoShort(tg.spent || tg.income))}</button>`).join("");
+}
+function renderBulkBar(){
+  const bar = $("#act-bulk-bar"); if (!bar) return;
+  if (!bulkMode){ bar.hidden = true; bar.innerHTML = ""; return; }
+  bar.hidden = false;
+  bar.innerHTML = `<span class="bulk-cnt">${bulkSel.size} selected</span>
+    <button type="button" class="btn sm" data-bk="all">All shown</button>
+    <button type="button" class="btn sm" data-bk="cat">Category</button>
+    <button type="button" class="btn sm" data-bk="tag">+ #Tag</button>
+    <button type="button" class="btn sm danger" data-bk="del">Delete</button>
+    <button type="button" class="btn sm primary" data-bk="done">Done</button>`;
+}
+// Inject Select button next to Filters button once
+if ($(".af-bar") && !$("#af-bulk-btn")){
+  $(".af-bar").insertAdjacentHTML("afterbegin", `<button type="button" class="btn sm" id="af-bulk-btn" aria-pressed="false">Select</button>`);
+  $("#af-bulk-btn").onclick = () => {
+    bulkMode = !bulkMode;
+    if (!bulkMode) bulkSel.clear();
+    $("#af-bulk-btn").setAttribute("aria-pressed", String(bulkMode));
+    renderActivity(true);
+  };
+}
+const _rAct49 = renderActivity;
+renderActivity = function(force){
+  if (!force && view !== "activity") return _rAct49(force);
+  renderActTags();
+  const baseAll = state.txns;
+  if (afTag){
+    state.txns = baseAll.filter(t => extractTags(t.note).includes(afTag));
+  }
+  try { _rAct49(force); } finally { state.txns = baseAll; }
+  if (bulkMode){
+    $$("#act-list .swipe").forEach(sw => {
+      const id = sw.dataset.swipe;
+      const wrap = document.createElement("div");
+      wrap.className = "bulk-row";
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.className = "bulk-cb"; cb.dataset.seltx = id; cb.checked = bulkSel.has(id);
+      cb.setAttribute("aria-label", "Select transaction");
+      sw.parentNode.insertBefore(wrap, sw);
+      wrap.append(cb, sw);
+    });
+  }
+  renderBulkBar();
+};
+$("#act-tags")?.addEventListener("click", e => {
+  const b = e.target.closest("[data-tagflt]"); if (!b) return;
+  afTag = afTag === b.dataset.tagflt ? "" : b.dataset.tagflt;
+  renderActivity(true);
+});
+$("#af-clear")?.addEventListener("click", () => { if (afTag) { afTag = ""; renderActivity(true); } });
+$("#act-list")?.addEventListener("click", e => {
+  if (!bulkMode) return;
+  const cb = e.target.closest("[data-seltx]");
+  if (cb){
+    if (cb.checked) bulkSel.add(cb.dataset.seltx); else bulkSel.delete(cb.dataset.seltx);
+    renderBulkBar();
+    return;
+  }
+  const row = e.target.closest(".row[data-tx]");
+  if (row){
+    e.preventDefault(); e.stopPropagation();
+    const id = row.dataset.tx;
+    if (bulkSel.has(id)) bulkSel.delete(id); else bulkSel.add(id);
+    const box = row.closest(".bulk-row")?.querySelector("[data-seltx]");
+    if (box) box.checked = bulkSel.has(id);
+    renderBulkBar();
+  }
+}, true);
+$("#act-bulk-bar")?.addEventListener("click", async e => {
+  const b = e.target.closest("[data-bk]"); if (!b) return;
+  const act = b.dataset.bk;
+  if (act === "done"){ bulkMode = false; bulkSel.clear(); $("#af-bulk-btn")?.setAttribute("aria-pressed", "false"); renderActivity(true); return; }
+  if (act === "all"){ lastActFiltered.forEach(t => bulkSel.add(t.id)); renderActivity(true); return; }
+  if (!bulkSel.size){ toast("Select at least one record first."); return; }
+  if (act === "cat"){
+    const names = state.categories.map(c => c.name).join(", ");
+    const cat = await uiPrompt({ title: "Change category", message: `Enter category name (${names.slice(0, 80)}…)`, placeholder: "Food", okText: "Apply" });
+    if (!cat) return;
+    const before = snapshot();
+    const res = applyBulkAction(state.txns, bulkSel, { kind: "recategorize", category: cat.trim() });
+    state.txns = res.txns; bulkSel.clear(); save(); render(); renderActivity(true);
+    toast(`Updated ${res.changedCount} record${res.changedCount === 1 ? "" : "s"}`, () => { restore(before, "Undone"); renderActivity(true); });
+  } else if (act === "tag"){
+    const tag = await uiPrompt({ title: "Add #tag", message: "Tag selected records (e.g. japan, christmas)", placeholder: "trip", okText: "Add tag" });
+    if (!tag) return;
+    const before = snapshot();
+    const res = applyBulkAction(state.txns, bulkSel, { kind: "addTag", tag });
+    state.txns = res.txns; bulkSel.clear(); save(); render(); renderActivity(true);
+    toast(`Tagged ${res.changedCount} record${res.changedCount === 1 ? "" : "s"}`, () => { restore(before, "Undone"); renderActivity(true); });
+  } else if (act === "del"){
+    const ok = await uiConfirm({ title: "Delete records", message: `Delete ${bulkSel.size} selected transaction${bulkSel.size === 1 ? "" : "s"}?`, okText: "Delete", danger: true });
+    if (!ok) return;
+    const before = snapshot();
+    const res = applyBulkAction(state.txns, bulkSel, { kind: "delete" });
+    state.txns = res.txns; bulkSel.clear(); bulkMode = false; $("#af-bulk-btn")?.setAttribute("aria-pressed", "false");
+    save(); render(); renderActivity(true);
+    toast(`Deleted ${res.changedCount} record${res.changedCount === 1 ? "" : "s"}`, () => { restore(before, "Restored"); renderActivity(true); });
+  }
+});
+
+/* ---------- Outlook & Phase 6 global clicks & settings ---------- */
+document.addEventListener("click", async e => {
   let x;
   if (e.target.closest("[data-afford]")) return openAfford();
+  if (e.target.closest("[data-whatif]")) return openWhatIf();
+  if (e.target.closest("[data-payday]")) return openPayday();
+  if (e.target.closest("[data-yearreview]")) return openYearReview();
+  if (e.target.closest("[data-skadd]")) return openSinking(null);
+  if ((x = e.target.closest("[data-skedit]"))) return openSinking(x.dataset.skedit);
+  if ((x = e.target.closest("[data-sktop]"))){
+    const f = (state.sinkingFunds || []).find(z => z.id === x.dataset.sktop); if (!f) return;
+    const raw = await uiPrompt({ title: `Top up ${f.name}`, message: `Currently saved: ${peso(f.saved)} of ${peso(f.target)}. How much to add?`, placeholder: String(Math.round(f.monthlyNeed || 500)), okText: "Add" });
+    const add = num(raw); if (!(add > 0)) return;
+    const before = snapshot();
+    f.saved = m2((Number(f.saved) || 0) + add);
+    save(); render();
+    return toast(`Added ${peso(add, 0)} to ${f.name}`, () => restore(before, "Undone"));
+  }
+  if ((x = e.target.closest("[data-freeze-cat]"))){
+    if (!Array.isArray(state.freezes)) state.freezes = [];
+    const cat = x.dataset.freezeCat, days = Number(x.dataset.freezeDays) || 7;
+    const before = snapshot();
+    const until = ymd(addDays(parseYmd(todayStr()), days));
+    state.freezes = state.freezes.filter(f => f.category !== cat);
+    state.freezes.push({ id: uid(), category: cat, since: todayStr(), until });
+    save(); render(); refreshOpenSheets();
+    return toast(`${cat} frozen until ${fmtDate(until, true)}`, () => { restore(before, "Freeze undone"); refreshOpenSheets(); });
+  }
+  if ((x = e.target.closest("[data-unfreeze]"))){
+    const before = snapshot();
+    state.freezes = (state.freezes || []).filter(f => f.id !== x.dataset.unfreeze);
+    save(); render(); refreshOpenSheets();
+    return toast("Spending freeze removed", () => { restore(before, "Restored"); refreshOpenSheets(); });
+  }
+  if (e.target.closest("[data-copy-digest]")){
+    const {forecast, warnings, health} = buildOutlookContext(30);
+    const lines = [
+      `Pitaka Money Outlook (${todayStr()})`,
+      `Health score: ${health.score}/100 (${health.grade} · ${health.label})`,
+      `Safe / day: ${peso(forecast.safePerDay, 0)}`,
+      `30d cash end: ${pesoShort(forecast.endBalance)} (low: ${pesoShort(forecast.troughBalance)})`,
+      warnings.length ? `Warnings:\n` + warnings.slice(0, 5).map(w => `- [${w.severity}] ${w.title}`).join("\n") : "No active warnings."
+    ].join("\n");
+    try { await navigator.clipboard.writeText(lines); toast("Digest copied"); }
+    catch { toast("Couldn’t copy on this device."); }
+    return;
+  }
   if ((x = e.target.closest('[data-dr2="subs"]'))) return openSubs();
   if ((x = e.target.closest("[data-tone]"))){
     state.prefs.coachTone = x.dataset.tone;

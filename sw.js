@@ -1,10 +1,11 @@
 // Pitaka service worker: makes the app open instantly and work offline.
 // When you upload a new index.html, change VERSION (pitaka-v12, pitaka-v12, ...)
 // and the app will show "Update available" with a Refresh button.
-const VERSION = "pitaka-v48";
+const VERSION = "pitaka-v49";
 const SHELL = [
   "./", "./index.html", "./app.css", "./app.js",
   "./js/utils.js", "./js/modals.js", "./js/csv.js", "./js/share.js", "./js/splits.js", "./js/finance.js", "./js/crypto.js", "./js/outlook.js",
+  "./js/coach.js", "./js/planning.js", "./js/quickadd.js",
   "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"
 ];
 const MEDIA = [

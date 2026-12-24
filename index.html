@@ -72,6 +72,8 @@
       <button type="button" class="chip" data-ft="adjust" aria-pressed="false">Balance updates</button>
     </div>
     <select id="f-acct" aria-label="Filter by account" style="margin-bottom:var(--s-4)"></select>
+    <div id="act-tags" class="chips" hidden aria-label="Filter by tag"></div>
+    <div id="act-bulk-bar" class="bulk-bar" hidden></div>
     <div id="act-list"></div>
   </section>
 
@@ -81,6 +83,7 @@
     <div class="seg" id="sum-tabs" role="group" aria-label="Plan sections"><button type="button" data-ptab="month" aria-pressed="false">Month</button><button type="button" data-ptab="bills" aria-pressed="false">Bills</button><button type="button" data-ptab="goals" aria-pressed="false">Goals</button><button type="button" data-ptab="summary" aria-pressed="true">Summary</button></div>
     <div class="monthnav"><h2 class="page-title month-title" id="m-label">This month</h2><div class="arrows"><button type="button" id="m-prev" aria-label="Previous month">‹</button><button type="button" id="m-next" aria-label="Next month">›</button></div></div>
     <button type="button" class="review-link" data-review><span data-icon="book" aria-hidden="true"></span><span>Last month in review</span><span data-icon="down" aria-hidden="true" class="chev"></span></button>
+    <button type="button" class="review-link" data-yearreview><span data-icon="chart" aria-hidden="true"></span><span>Year in review &amp; bonus split</span><span data-icon="down" aria-hidden="true" class="chev"></span></button>
     <div class="kpis" id="kpis"></div>
     <div class="section"><div class="section-h"><h2>Income and spending</h2></div>
       <div class="bars6" id="bars6"></div>
@@ -142,6 +145,8 @@
   <nav aria-label="Plan and track">
     <button type="button" class="d-item" data-insight="outlook"><span data-icon="shield"></span>Money outlook</button>
     <button type="button" class="d-item" data-afford><span data-icon="trend"></span>Can I afford it?</button>
+    <button type="button" class="d-item" data-payday><span data-icon="coin"></span>Payday split</button>
+    <button type="button" class="d-item" data-yearreview><span data-icon="chart"></span>Year in review</button>
     <button type="button" class="d-item" data-dr="budgets"><span data-icon="piggy"></span>Budgets</button>
     <button type="button" class="d-item" data-dr="subs"><span data-icon="tv"></span>Subscriptions</button>
     <button type="button" class="d-item" data-dr="recs"><span data-icon="clock"></span>Scheduled</button>
@@ -358,6 +363,14 @@
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-h"><h3 id="sc-title">Customize summary</h3><button type="button" class="x" data-close aria-label="Close"><span data-icon="x"></span></button></div>
     <p class="hint" style="margin-top:0">Turn sections on or off and move them up or down. Changes show right away.</p>
+    <div class="dd-bar">
+      <div class="range-chips" id="sc-filter" role="group" aria-label="Filter summary sections" style="margin:0">
+        <button type="button" class="chip" data-scflt="all" aria-pressed="true">All</button>
+        <button type="button" class="chip" data-scflt="on" aria-pressed="false">Shown</button>
+        <button type="button" class="chip" data-scflt="off" aria-pressed="false">Hidden</button>
+      </div>
+      <button type="button" class="chip" id="sc-showprev" aria-pressed="true">Previews</button>
+    </div>
     <div id="sc-list" style="margin-top:var(--s-3)"></div>
     <div class="sheet-foot"><button type="button" class="btn" id="sc-reset">Reset to default</button><button type="button" class="btn primary" data-close>Done</button></div>
   </div>
@@ -547,6 +560,10 @@
       <button type="button" data-type="transfer" aria-pressed="false">Transfer</button>
     </div>
     <div class="tpl-strip" id="t-tpls"></div>
+    <div class="qa-parse" id="t-quickbar">
+      <input id="t-quick-in" placeholder="Quick add or paste SMS (e.g. grab 185 gcash #work)" autocomplete="off" aria-label="Quick add or paste SMS">
+      <button type="button" class="btn sm" id="t-quick-go">Fill</button>
+    </div>
     <label for="t-amt" class="sr">Amount</label>
     <div class="amount-field"><span aria-hidden="true">₱</span><input id="t-amt" inputmode="decimal" autocomplete="off" placeholder="0.00"><button type="button" class="calc-btn" data-calc="t-amt" aria-label="Calculator" aria-expanded="false"></button></div>
     <div class="calc-result" id="t-amt-res" aria-live="polite"></div>
@@ -599,6 +616,7 @@
     </div>
     <label for="t-note">Note</label><input id="t-note" placeholder="Optional, like “Jollibee with friends”" autocomplete="off">
     <div class="note-chips" id="t-notes" role="group" aria-label="Recent notes" hidden></div>
+    <label class="check" id="t-payday-wrap" hidden><input type="checkbox" id="t-payday-go"> Split this payday after saving</label>
     <label class="check" id="t-astpl-wrap"><input type="checkbox" id="t-astpl"> Save as a template for next time</label>
     <div id="t-tplname-wrap" hidden><label for="t-tplname">Template name</label><input id="t-tplname" placeholder="e.g. Lunch, Jeep fare, Parents"></div>
     <div class="err" id="t-err" role="alert"></div>
@@ -896,6 +914,80 @@
     <div id="af2-res" aria-live="polite" style="margin-top:var(--s-3)"></div>
     <div class="sheet-foot"><button type="button" class="btn" id="af2-cool">Park for 48h</button><button type="button" class="btn primary" id="af2-buy">Log expense</button></div>
   </form>
+</dialog>
+
+<!-- Payday Auto-Split -->
+<dialog id="d-payday" aria-labelledby="pd-title">
+  <form class="sheet" method="dialog" id="pd-form" novalidate>
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-h"><h3 id="pd-title">Pay yourself first</h3><button type="button" class="x" data-close aria-label="Close"><span data-icon="x"></span></button></div>
+    <p class="hint" style="margin-top:0">Split your paycheck across savings, MP2, investments, and bills before spending it.</p>
+    <div class="two">
+      <div><label for="pd-amt">Paycheck amount (₱)</label><input id="pd-amt" inputmode="decimal" placeholder="0.00"></div>
+      <div><label for="pd-from">Split from</label><select id="pd-from"></select></div>
+    </div>
+    <div id="pd-rows" style="margin-top:var(--s-3)"></div>
+    <p class="hint" id="pd-summary" style="margin-top:var(--s-2)"></p>
+    <div class="sheet-foot"><button type="button" class="btn" data-close>Later</button><button type="submit" class="btn primary" id="pd-apply">Move funds</button></div>
+  </form>
+</dialog>
+
+<!-- What-If Stress Tester -->
+<dialog id="d-whatif" aria-labelledby="wi-title">
+  <div class="sheet">
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-h"><h3 id="wi-title">What-if stress tester</h3><button type="button" class="x" data-close aria-label="Close"><span data-icon="x"></span></button></div>
+    <p class="hint" style="margin-top:0">Slide scenarios to see the live impact on your 90-day cash low, runway, and 5-year net worth.</p>
+    <div class="chips" id="wi-presets" role="group" aria-label="Quick scenarios" style="flex-wrap:wrap;margin-bottom:0">
+      <button type="button" class="chip" data-wip="cut20">Cut wants 20%</button>
+      <button type="button" class="chip" data-wip="inst2500">+₱2.5k installment</button>
+      <button type="button" class="chip" data-wip="pause2">2-mo income drop</button>
+    </div>
+    <div class="wi-sliders">
+      <div class="wi-row"><label for="wi-inst"><span>New monthly installment</span><b id="wi-inst-v">₱0</b></label><input type="range" id="wi-inst" min="0" max="20000" step="500" value="0"></div>
+      <div class="wi-row"><label for="wi-cut"><span>Cut discretionary wants</span><b id="wi-cut-v">0%</b></label><input type="range" id="wi-cut" min="0" max="60" step="5" value="0"></div>
+      <div class="wi-row"><label for="wi-inc"><span>Monthly income change</span><b id="wi-inc-v">₱0</b></label><input type="range" id="wi-inc" min="-20000" max="30000" step="1000" value="0"></div>
+      <div class="wi-row"><label for="wi-pause"><span>Income pause (months)</span><b id="wi-pause-v">0 mo</b></label><input type="range" id="wi-pause" min="0" max="6" step="1" value="0"></div>
+    </div>
+    <div id="wi-res" style="margin-top:var(--s-3)"></div>
+    <div class="sheet-foot"><button type="button" class="btn" id="wi-reset">Reset</button><button type="button" class="btn primary" data-close>Done</button></div>
+  </div>
+</dialog>
+
+<!-- Sinking Fund editor -->
+<dialog id="d-sinking" aria-labelledby="sk-title">
+  <form class="sheet" method="dialog" id="sk-form" novalidate>
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-h"><h3 id="sk-title">New sinking fund</h3><button type="button" class="x" data-close aria-label="Close"><span data-icon="x"></span></button></div>
+    <p class="hint" style="margin-top:0">Break irregular yearly bills into calm monthly set-asides.</p>
+    <div class="presets" id="sk-presets" style="margin-bottom:var(--s-2)"></div>
+    <label for="sk-name">What is it for?</label>
+    <input id="sk-name" placeholder="e.g. LTO / Car PMS, Insurance, Gifts" autocomplete="off">
+    <div class="two">
+      <div><label for="sk-target">Target (₱)</label><input id="sk-target" inputmode="decimal" placeholder="12000"></div>
+      <div><label for="sk-saved">Saved so far (₱)</label><input id="sk-saved" inputmode="decimal" placeholder="0"></div>
+    </div>
+    <label for="sk-due">Due date</label>
+    <input id="sk-due" type="date">
+    <label class="check"><input type="checkbox" id="sk-yearly" checked> Repeats every year</label>
+    <p class="hint" id="sk-hint"></p>
+    <div class="err" id="sk-err" role="alert"></div>
+    <div class="sheet-foot"><button type="button" class="btn danger" id="sk-del" hidden>Delete</button><button type="submit" class="btn primary" id="sk-save">Save fund</button></div>
+  </form>
+</dialog>
+
+<!-- Year in Review & Bonus Allocator -->
+<dialog id="d-yearreview" aria-labelledby="yr-title">
+  <div class="sheet">
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-h"><h3 id="yr-title">Year in review</h3><button type="button" class="x" data-close aria-label="Close"><span data-icon="x"></span></button></div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:var(--s-3)">
+      <span class="hint" style="margin:0">Annual savings, returns, and 13th-month planner</span>
+      <select id="yr-select" aria-label="Select year" style="width:auto;min-width:96px;min-height:40px;padding:6px 10px"></select>
+    </div>
+    <div id="yr-body"></div>
+    <div class="sheet-foot"><button type="button" class="btn primary" data-close>Done</button></div>
+  </div>
 </dialog>
 
 <!-- Custom confirm/prompt modal (outside .wrap so it works above #lock too) -->

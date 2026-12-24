@@ -737,6 +737,164 @@ const tests = {
     await page.click("#dd-showprev"); await page.waitForTimeout(200);
     await ctx.close();
     if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "Payday split posts transfers with Undo, and spending freeze warns in guardrail & outlook"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    await page.click("#menu-btn"); await page.waitForTimeout(250);
+    await page.click("#drawer [data-payday]"); await page.waitForTimeout(300);
+    const pdOpen = await page.evaluate(() => !!document.querySelector("#d-payday")?.open);
+    if (!pdOpen) throw new Error("Payday split dialog did not open");
+    const txBefore = (await lsState(page)).txns.length;
+    await page.fill("#pd-amt", "30000");
+    await page.waitForTimeout(200);
+    const pdRowsCount = await page.locator("#pd-rows .pd-row").count();
+    if (!pdRowsCount) throw new Error("No payday split rows generated");
+    await page.click("#pd-apply"); await page.waitForTimeout(350);
+    const txAfter = (await lsState(page)).txns;
+    const paydayTxns = txAfter.filter(t => t.type === "transfer" && String(t.note || "").startsWith("Payday:"));
+    if (!paydayTxns.length || txAfter.length <= txBefore) {
+      throw new Error(`Payday transfers not posted: count=${paydayTxns.length} before=${txBefore} after=${txAfter.length}`);
+    }
+    await page.click("#toast-undo"); await page.waitForTimeout(300);
+    const txUndone = (await lsState(page)).txns.length;
+    if (txUndone !== txBefore) throw new Error(`Payday Undo failed: expected ${txBefore}, got ${txUndone}`);
+
+    await page.click('[data-tile="outlook"] .outlook-card'); await page.waitForTimeout(350);
+    await page.click('#in-body [data-freeze-cat="Food"]'); await page.waitForTimeout(300);
+    const frzCheck = await page.evaluate(() => ({
+      pills: document.querySelectorAll('#in-body [data-unfreeze]').length,
+      stored: (JSON.parse(localStorage.getItem("pitaka-state-v1")).freezes || []).length
+    }));
+    if (!frzCheck.pills || frzCheck.stored !== 1) {
+      throw new Error(`Spending freeze failed: ${JSON.stringify(frzCheck)}`);
+    }
+    await page.keyboard.press("Escape"); await page.waitForTimeout(250);
+    await page.click("#fab"); await page.waitForTimeout(300);
+    await page.click('#t-cats [data-cat="Food"]');
+    await page.fill("#t-amt", "500");
+    await page.waitForTimeout(250);
+    const guard = await page.evaluate(() => {
+      const el = document.querySelector("#t-guard");
+      return { vis: !!el && !el.hidden, cls: el?.className || "", txt: el?.textContent || "" };
+    });
+    await ctx.close();
+    if (!guard.vis || !guard.cls.includes("danger") || !/frozen/i.test(guard.txt)) {
+      throw new Error(`Expected freeze danger warning, got ${JSON.stringify(guard)}`);
+    }
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "What-If stress tester, sinking funds in Plan -> Goals, and Year in review work"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    await page.click('[data-tile="outlook"] .outlook-card'); await page.waitForTimeout(350);
+    await page.click('#in-body [data-whatif]'); await page.waitForTimeout(300);
+    const wiInit = await page.evaluate(() => ({
+      open: !!document.querySelector("#d-whatif")?.open,
+      cards: document.querySelectorAll("#wi-res .wi-card").length,
+      svg: !!document.querySelector("#wi-res svg")
+    }));
+    if (!wiInit.open || wiInit.cards !== 4 || !wiInit.svg) {
+      throw new Error(`What-If failed to render: ${JSON.stringify(wiInit)}`);
+    }
+    await page.click('#wi-presets [data-wip="inst2500"]'); await page.waitForTimeout(200);
+    const wiVal = await page.textContent("#wi-inst-v");
+    if (!wiVal.includes("2,500")) throw new Error(`Expected ₱2,500 preset label, got ${wiVal}`);
+    await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+    await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+
+    await page.click('[data-go="plan"]'); await page.waitForTimeout(300);
+    await page.click('#pl-tabs [data-ptab="goals"]'); await page.waitForTimeout(300);
+    await page.click('[data-skadd]'); await page.waitForTimeout(250);
+    await page.fill("#sk-name", "LTO Renewal");
+    await page.fill("#sk-target", "8000");
+    await page.fill("#sk-saved", "2000");
+    await page.click("#sk-save"); await page.waitForTimeout(300);
+    const skCheck = await page.evaluate(() => ({
+      cardTxt: document.querySelector(".sk-card")?.textContent || "",
+      stored: (JSON.parse(localStorage.getItem("pitaka-state-v1")).sinkingFunds || []).length
+    }));
+    if (!skCheck.cardTxt.includes("LTO Renewal") || skCheck.stored !== 1) {
+      throw new Error(`Sinking fund add failed: ${JSON.stringify(skCheck)}`);
+    }
+
+    await page.click("#menu-btn"); await page.waitForTimeout(250);
+    await page.click("#drawer [data-yearreview]"); await page.waitForTimeout(300);
+    const yrBars = await page.locator("#d-yearreview .yr-bars .yr-col").count();
+    if (yrBars !== 12) throw new Error(`Expected 12 year-review bars, got ${yrBars}`);
+    await page.fill("#yr-bonus", "30000"); await page.waitForTimeout(200);
+    const bonusRows = await page.locator("#yr-bonus-res .bonus-row").count();
+    await ctx.close();
+    if (!bonusRows) throw new Error("Expected bonus allocator rows");
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "Quick-add parses natural text & #tags, Activity tag filter & bulk edit work with Undo"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    await page.click("#fab"); await page.waitForTimeout(300);
+    await page.fill("#t-quick-in", "jollibee 245 #trip");
+    await page.click("#t-quick-go"); await page.waitForTimeout(250);
+    const parsed = await page.evaluate(() => ({
+      amt: document.querySelector("#t-amt")?.value || "",
+      note: document.querySelector("#t-note")?.value || ""
+    }));
+    if (!parsed.amt.includes("245") || !parsed.note.toLowerCase().includes("#trip")) {
+      throw new Error(`Quick-add parse failed: ${JSON.stringify(parsed)}`);
+    }
+    await page.click("#t-save"); await page.waitForTimeout(350);
+
+    await page.click('[data-go="activity"]'); await page.waitForTimeout(300);
+    const tripChip = page.locator('#act-tags [data-tagflt="trip"]');
+    if (!(await tripChip.isVisible())) throw new Error("Expected #trip tag chip in Activity");
+    await tripChip.click(); await page.waitForTimeout(250);
+    const filteredRows = await page.locator("#act-list .row[data-tx]").count();
+    if (filteredRows !== 1) throw new Error(`Expected 1 row for #trip filter, got ${filteredRows}`);
+    await tripChip.click(); await page.waitForTimeout(250);
+
+    await page.click("#af-bulk-btn"); await page.waitForTimeout(250);
+    if (!(await page.isVisible("#act-bulk-bar"))) throw new Error("Bulk bar not visible");
+    const cbs = await page.locator("#act-list [data-seltx]").count();
+    if (!cbs) throw new Error("No bulk checkboxes rendered");
+    await page.locator("#act-list [data-seltx]").first().click(); await page.waitForTimeout(150);
+    await page.click('#act-bulk-bar [data-bk="tag"]'); await page.waitForTimeout(250);
+    await page.fill("#md-input", "weekend");
+    await page.click("#md-ok"); await page.waitForTimeout(300);
+    const tagged = (await lsState(page)).txns.some(t => String(t.note || "").toLowerCase().includes("#weekend"));
+    if (!tagged) throw new Error("Bulk #weekend tag was not applied");
+    await page.click("#toast-undo"); await page.waitForTimeout(300);
+    const stillTagged = (await lsState(page)).txns.some(t => String(t.note || "").toLowerCase().includes("#weekend"));
+    await ctx.close();
+    if (stillTagged) throw new Error("Bulk tag Undo failed");
+    if (errors.length) throw new Error(errors.join(" | "));
+  },
+
+  async "Customize summary shows visual previews, filters sections, and toggles compact mode"(b){
+    const {page, ctx, errors} = await open(b, {query:"?test"});
+    await page.click('[data-go="plan"]'); await page.waitForTimeout(300);
+    await page.click('#pl-tabs [data-ptab="summary"]'); await page.waitForTimeout(350);
+    await page.click("#sum-cust"); await page.waitForTimeout(350);
+    const init = await page.evaluate(() => ({
+      open: !!document.querySelector("#d-sumcust")?.open,
+      cards: document.querySelectorAll("#sc-list .dd-card").length,
+      stages: document.querySelectorAll("#sc-list .dd-prev-stage").length,
+      overflow: document.querySelector("#d-sumcust").scrollWidth > document.querySelector("#d-sumcust").clientWidth + 1
+    }));
+    if (!init.open || init.cards < 3 || init.stages !== init.cards) {
+      throw new Error(`Bad Customize summary state: ${JSON.stringify(init)}`);
+    }
+    if (init.overflow) throw new Error("Customize summary overflows horizontally");
+    await page.locator("#sc-list [data-scon]").first().click(); await page.waitForTimeout(200);
+    await page.click('#sc-filter [data-scflt="off"]'); await page.waitForTimeout(200);
+    const offCards = await page.locator("#sc-list .dd-card").count();
+    if (offCards !== 1) throw new Error(`Expected 1 hidden section in Hidden tab, got ${offCards}`);
+    await page.click("#sc-showprev"); await page.waitForTimeout(200);
+    const compact = await page.evaluate(() => ({
+      hasCompact: document.querySelector("#sc-list").classList.contains("compact"),
+      prevHidden: [...document.querySelectorAll("#sc-list .dd-prev-wrap")].every(el => getComputedStyle(el).display === "none")
+    }));
+    await ctx.close();
+    if (!compact.hasCompact || !compact.prevHidden) throw new Error(`Summary compact mode failed: ${JSON.stringify(compact)}`);
+    if (errors.length) throw new Error(errors.join(" | "));
   }
 };
 

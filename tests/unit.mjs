@@ -425,4 +425,182 @@ assert.equal(ws.skippedCount, 2);
 assert.equal(ws.boughtCount, 1);
 assert.equal(ws.totalSaved, 3000);
 
-console.log("ALL Phase 1 + 2 + 3 + 4 + 5 unit tests PASSED!");
+// Phase 6: coach.js tests (payday split, heatmap, freezes, leak detector)
+import {
+  calcPaydaySplit, calcSpendHeatmap, activeFreezes,
+  checkFreezeViolation, calcLeakInsights
+} from "../js/coach.js";
+
+const pdAccounts = [
+  { id: "bpi", name: "BPI Payroll", kind: "savings" },
+  { id: "maya", name: "Maya Savings", kind: "savings" },
+  { id: "mp2", name: "Pag-IBIG MP2", kind: "mp2" }
+];
+const pdPlan = [
+  { id: "p1", label: "Emergency", kind: "save", amount: 10000, accountId: "maya" },
+  { id: "p2", label: "MP2", kind: "invest", amount: 15000, accountId: "mp2" }
+];
+const pdScaled = calcPaydaySplit({ amount: 20000, fromId: "bpi", plan: pdPlan, accounts: pdAccounts });
+assert.equal(pdScaled.rows.length, 2);
+assert.equal(pdScaled.allocated, 20000, "plan rows exceeding paycheck must scale down to paycheck total");
+assert.equal(pdScaled.leftover, 0);
+
+const pdFallback = calcPaydaySplit({ amount: 30000, fromId: "bpi", plan: [], accounts: pdAccounts });
+assert.equal(pdFallback.rows.length, 2);
+assert.equal(pdFallback.rows[0].amount, 6000);
+assert.equal(pdFallback.rows[1].amount, 3000);
+assert.equal(pdFallback.leftover, 21000);
+
+const hm = calcSpendHeatmap({
+  txns: [
+    { type: "expense", date: "2026-12-01", amount: 100 },
+    { type: "expense", date: "2026-12-02", amount: 600 }
+  ],
+  mk: "2026-12",
+  safePerDay: 400,
+  todayStr: "2026-12-05"
+});
+assert.equal(hm.daysInMonth, 31);
+assert.equal(hm.days[0].level, "ok");
+assert.equal(hm.days[1].level, "over");
+assert.equal(hm.days[4].level, "none");
+assert.equal(hm.days[5].level, "future");
+assert.equal(hm.noSpendDays, 3);
+assert.equal(hm.overDays, 1);
+assert.equal(hm.streak, 3);
+
+const frz = [
+  { id: "f1", category: "Shopping", until: "2026-12-30" },
+  { id: "f2", category: "Fun", until: "2026-12-20" }
+];
+assert.equal(activeFreezes(frz, "2026-12-24").length, 1);
+assert.ok(checkFreezeViolation("shopping", frz, "2026-12-24"));
+assert.equal(checkFreezeViolation("Fun", frz, "2026-12-24"), null);
+
+const leakTxns = [
+  { type: "expense", date: "2026-12-21", amount: 100, note: "Bus" }, // Mon
+  { type: "expense", date: "2026-12-20", amount: 250, note: "GrabFood #work" }, // Sun
+  { type: "expense", date: "2026-12-19", amount: 250, note: "GrabFood" }, // Sat
+  { type: "expense", date: "2026-12-13", amount: 250, note: "GrabFood" }, // Sun
+  { type: "expense", date: "2026-12-12", amount: 300, note: "Shopee" }, // Sat
+  { type: "expense", date: "2026-12-06", amount: 260, note: "Coffee" }, // Sun
+  { type: "expense", date: "2026-12-05", amount: 260, note: "Milk tea" } // Sat
+];
+const leaks = calcLeakInsights({ txns: leakTxns, todayStr: "2026-12-24" });
+assert.equal(leaks.repeatMerchants[0].label, "GrabFood");
+assert.equal(leaks.repeatMerchants[0].count, 3);
+assert.equal(leaks.weekendHeavy, true);
+assert.equal(leaks.smallCreepHigh, true);
+assert.ok(leaks.alerts.length === 3);
+
+// Phase 6: planning.js tests (what-if, sinking funds, year-in-review, bonus allocator)
+import {
+  calcWhatIf, calcSinkingFund, calcSinkingSummary,
+  calcYearInReview, calcBonusAllocator
+} from "../js/planning.js";
+
+const wi = calcWhatIf({
+  baseCtx: { liquidCash: 60000, dailySpendRate: 500, daysLeftInMonth: 10, monthSpent: 5000 },
+  monthlyIncome: 50000,
+  monthlySpend: 30000,
+  discretionarySpend: 10000,
+  blendedRatePct: 4,
+  todayStr: "2026-12-24",
+  installmentMonthly: 5000,
+  cutWantsPct: 0,
+  incomePauseMonths: 2
+});
+assert.ok(wi.adjMonthlySpend === 35000);
+assert.ok(wi.runwayMonths < 2);
+assert.ok(wi.afterPauseCash < 0);
+assert.ok(wi.nw5yDelta < 0);
+
+const sfUrgent = calcSinkingFund({ name: "LTO", target: 6000, saved: 2000, dueDate: "2027-01-15" }, "2026-12-24");
+assert.equal(sfUrgent.status, "urgent");
+assert.equal(sfUrgent.remaining, 4000);
+assert.equal(sfUrgent.monthlyNeed, 4000);
+const sfFunded = calcSinkingFund({ name: "Gifts", target: 5000, saved: 5000, dueDate: "2027-12-01" }, "2026-12-24");
+assert.equal(sfFunded.status, "funded");
+const sfSum = calcSinkingSummary([sfFunded, sfUrgent], "2026-12-24");
+assert.equal(sfSum.funds[0].name, "LTO", "funded funds should sort after active funds");
+assert.equal(sfSum.totalMonthlyNeed, 4000);
+
+const yr = calcYearInReview({
+  state: {
+    accounts: [{ id: "s1", kind: "savings" }],
+    txns: [
+      { type: "income", date: "2026-01-15", amount: 50000 },
+      { type: "expense", date: "2026-01-20", amount: 20000, category: "Food" },
+      { type: "expense", date: "2026-02-10", amount: 5000, category: "Bills" }
+    ],
+    trades: [{ side: "dividend", date: "2026-06-01", price: 1200 }]
+  },
+  calc: { res: { s1: { all: 800, today: 2 } } },
+  year: "2026"
+});
+assert.equal(yr.income, 50000);
+assert.equal(yr.spent, 25000);
+assert.equal(yr.saved, 25000);
+assert.equal(yr.savingsRate, 50);
+assert.equal(yr.dividends, 1200);
+assert.equal(yr.estInterest, 800);
+assert.equal(yr.topCategories[0].name, "Food");
+
+const bonus = calcBonusAllocator(50000, { emergencyGap: 30000, debtTotal: 10000 });
+assert.equal(bonus.buckets.reduce((s, b) => s + b.amount, 0), 50000);
+assert.equal(bonus.buckets.find(b => b.id === "debt").amount, 10000);
+assert.equal(bonus.buckets.find(b => b.id === "emergency").amount, 17500);
+
+// Phase 6: quickadd.js tests (parseReceipt, parseQuickEntry, #tags, bulk actions)
+import {
+  parseReceipt, extractTags, collectAllTags, parseQuickEntry, applyBulkAction
+} from "../js/quickadd.js";
+
+const rc = parseReceipt("GCash\nSent to Jollibee BGC\nTotal Amount Sent PHP 245.50\nRef No. 1234567890", () => "2026-12-24");
+assert.equal(rc.amount, 245.5);
+assert.equal(rc.source, "gcash");
+assert.equal(rc.cat, "Food");
+
+assert.deepEqual(extractTags("Ramen #Japan #dinner #japan"), ["japan", "dinner"]);
+const tagStats = collectAllTags([
+  { type: "expense", amount: 500, note: "Ramen #japan" },
+  { type: "expense", amount: 300, note: "Train #japan" },
+  { type: "income", amount: 1000, note: "Refund #japan" }
+]);
+assert.equal(tagStats[0].tag, "japan");
+assert.equal(tagStats[0].spent, 800);
+assert.equal(tagStats[0].income, 1000);
+
+const qeAccts = [{ id: "gc", name: "GCash", kind: "wallet" }, { id: "bpi", name: "BPI", kind: "savings" }];
+const qeCats = [{ name: "Food", type: "expense" }, { name: "Salary", type: "income" }];
+const qe1 = parseQuickEntry("jollibee 245 gcash #lunch #trip", { accounts: qeAccts, categories: qeCats, todayStr: "2026-12-24" });
+assert.equal(qe1.ok, true);
+assert.equal(qe1.type, "expense");
+assert.equal(qe1.amount, 245);
+assert.equal(qe1.fromId, "gc");
+assert.equal(qe1.category, "Food");
+assert.deepEqual(qe1.tags, ["lunch", "trip"]);
+
+const qe2 = parseQuickEntry("transfer 1.5k bpi to gcash yesterday", { accounts: qeAccts, categories: qeCats, todayStr: "2026-12-24" });
+assert.equal(qe2.type, "transfer");
+assert.equal(qe2.amount, 1500);
+assert.equal(qe2.fromId, "bpi");
+assert.equal(qe2.toId, "gc");
+assert.equal(qe2.date, "2026-12-23");
+
+const bulkBase = [
+  { id: "t1", type: "expense", category: "Other", note: "Grab" },
+  { id: "t2", type: "transfer", note: "Move" },
+  { id: "t3", type: "expense", category: "Other", note: "Fee", feeOf: "t1" }
+];
+const bRecat = applyBulkAction(bulkBase, ["t1", "t2"], { kind: "recategorize", category: "Transport" });
+assert.equal(bRecat.txns[0].category, "Transport");
+assert.equal(bRecat.changedCount, 1);
+const bTag = applyBulkAction(bRecat.txns, ["t1", "t2"], { kind: "addTag", tag: "#Trip" });
+assert.ok(bTag.txns[0].note.includes("#trip"));
+assert.ok(bTag.txns[1].note.includes("#trip"));
+const bDel = applyBulkAction([{ id: "p1", type: "expense", inst: { feeTxn: "f1" } }, { id: "f1", type: "expense", feeOf: "p1" }, { id: "k1", type: "expense" }], ["p1"], { kind: "delete" });
+assert.equal(bDel.txns.length, 1);
+assert.equal(bDel.txns[0].id, "k1");
+
+console.log("ALL Phase 1 + 2 + 3 + 4 + 5 + 6 unit tests PASSED!");

@@ -1733,5 +1733,86 @@ label.btn:focus-within{outline:2px solid var(--focus);outline-offset:2px}
 .dd-prev-note{padding:6px 10px;border-top:1px solid var(--line);font-size:.74rem;color:var(--text-2);background:var(--surface-2)}
 #dd-list.compact .dd-prev-wrap{display:none}
 #dd-list.compact .dd-card{padding:10px 12px;margin-bottom:6px}
+.dd-prev-stage .stat-strip .stat{padding:8px 6px}
+.dd-prev-stage .stat-strip .stat .k{font-size:.68rem;white-space:normal;line-height:1.2}
 @media (max-width:380px){.dd-head{gap:8px}.dd-acts .mv{width:36px;height:36px}.dd-head .t{font-size:.9rem}}
+
+/* Phase 6: Heatmap, spending freezes, leak detector */
+.hm-head{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:var(--s-2);font-size:.68rem;font-weight:700;color:var(--text-2);text-align:center}
+.hm-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:4px}
+.hm-cell{aspect-ratio:1/1;border-radius:8px;display:grid;place-items:center;font-size:.72rem;font-weight:700;font-variant-numeric:tabular-nums;background:var(--surface-2);color:var(--text-2);border:1px solid transparent;min-width:0}
+.hm-cell.pad{background:none;border:0}
+.hm-cell.none{background:color-mix(in oklch,var(--brand) 22%,var(--surface));color:var(--brand)}
+.hm-cell.ok{background:color-mix(in oklch,var(--brand) 11%,var(--surface));color:var(--text)}
+.hm-cell.warn{background:color-mix(in oklch,var(--interest) 22%,var(--surface));color:var(--interest)}
+.hm-cell.over{background:color-mix(in oklch,var(--neg) 22%,var(--surface));color:var(--neg)}
+.hm-cell.future{opacity:.42}
+.hm-cell.today{border-color:var(--text)}
+.hm-legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;font-size:.72rem;color:var(--text-2)}
+.hm-legend span{display:inline-flex;align-items:center;gap:4px}
+.hm-legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.frz-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:var(--s-2)}
+.frz-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:.76rem;font-weight:700;background:color-mix(in oklch,var(--neg) 14%,var(--surface));color:var(--neg);border:1px solid color-mix(in oklch,var(--neg) 28%,transparent)}
+.frz-pill button{background:none;border:0;color:inherit;padding:0 2px;min-height:24px;display:inline-flex;align-items:center;cursor:pointer;position:relative}
+.frz-pill button::after{content:"";position:absolute;inset:-10px}
+.leak-card{display:flex;flex-direction:column;gap:8px}
+.leak-row{background:var(--surface);border:var(--hair);border-left:4px solid var(--interest);border-radius:var(--r-md);padding:10px 12px}
+.leak-row .t{font-weight:700;font-size:.88rem}
+.leak-row .s{font-size:.78rem;color:var(--text-2);margin-top:2px;line-height:1.35}
+
+/* Phase 6: What-If stress tester */
+.wi-sliders{display:flex;flex-direction:column;gap:12px;margin-top:var(--s-3)}
+.wi-row label{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 4px;font-size:.84rem;color:var(--text)}
+.wi-row input[type=range]{width:100%;min-height:36px;padding:0;accent-color:var(--brand)}
+.wi-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:var(--s-3)}
+.wi-card{background:var(--surface-2);border:var(--hair);border-radius:var(--r-md);padding:10px 12px;min-width:0}
+.wi-card .k{font-size:.72rem;font-weight:600;color:var(--text-2)}
+.wi-card .v{font-size:1.1rem;font-weight:800;font-variant-numeric:tabular-nums;margin-top:2px}
+.wi-delta{font-size:.74rem;font-weight:700;margin-top:2px}
+.wi-delta.pos{color:var(--pos)}
+.wi-delta.neg{color:var(--neg)}
+
+/* Phase 6: Sinking funds */
+.sk-card{background:var(--surface);border:var(--hair);border-radius:var(--r-md);padding:12px 14px;margin-bottom:8px}
+.sk-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.sk-head .t{font-weight:700;font-size:.94rem}
+.sk-meta{font-size:.78rem;color:var(--text-2);margin-top:4px}
+.sk-acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+
+/* Phase 6: Year-in-review & Bonus allocator */
+.yr-bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px;height:110px;align-items:end;background:var(--surface);border:var(--hair);border-radius:var(--r-md);padding:10px 8px 6px}
+.yr-col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:3px;min-width:0}
+.yr-pair{display:flex;gap:1px;align-items:flex-end;width:100%;height:100%;justify-content:center}
+.yr-pair i{width:42%;border-radius:3px 3px 0 0;min-height:2px}
+.yr-col span{font-size:.62rem;color:var(--text-2)}
+.bonus-box{background:var(--surface-2);border:var(--hair);border-radius:var(--r-md);padding:12px;margin-top:var(--s-3)}
+.bonus-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.bonus-row:last-child{border-bottom:0}
+.bonus-row .t{font-weight:700;font-size:.86rem}
+.bonus-row .s{font-size:.74rem;color:var(--text-2)}
+.bonus-row .amt{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Phase 6: Quick-add SMS/natural language bar & Payday rows */
+.qa-parse{display:flex;gap:6px;margin:0 0 var(--s-3)}
+.qa-parse input{flex:1;min-width:0;min-height:42px;padding:8px 12px;font-size:.86rem}
+.qa-parse .btn{flex:none}
+.pd-row{display:grid;grid-template-columns:auto 1fr 106px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.pd-row:last-child{border-bottom:0}
+.pd-row input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--brand)}
+.pd-row input[inputmode=decimal]{min-height:40px;padding:6px 8px;text-align:right}
+.pd-row .t{font-weight:600;font-size:.88rem}
+.pd-row .s{font-size:.74rem;color:var(--text-2)}
+
+/* Phase 6: Activity #tags & Bulk edit bar */
+#act-tags{margin-bottom:var(--s-3)}
+.bulk-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 12px;margin-bottom:var(--s-3);border-radius:var(--r-md);background:var(--surface);border:1px solid color-mix(in oklch,var(--brand) 40%,var(--line))}
+.bulk-bar .bulk-cnt{font-weight:700;font-size:.84rem;margin-right:auto}
+.bulk-row{display:flex;align-items:center;gap:8px;padding-left:10px}
+.bulk-row .bulk-cb{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--brand)}
+.bulk-row>.swipe{flex:1;min-width:0}
+.ol-head-acts{display:flex;gap:6px;flex-wrap:wrap}
+#sc-list.compact .dd-prev-wrap{display:none}
+#sc-list.compact .dd-card{padding:10px 12px;margin-bottom:6px}
+@media (max-width:380px){.wi-grid{grid-template-columns:1fr}.pd-row{grid-template-columns:auto 1fr 90px}}
+
 
