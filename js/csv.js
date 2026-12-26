@@ -160,11 +160,31 @@ export function guessCategoryFromText(text, type = "expense") {
   return "Other";
 }
 
+export function stripCsvFormulaPrefix(v) {
+  const s = String(v ?? "");
+  return /^'[=+\-@\t\r]/.test(s) ? s.slice(1) : s;
+}
+
+export function inferAccountKind(name) {
+  const hay = String(name || "").toLowerCase().trim();
+  if (/mp2|pag-?ibig/.test(hay)) return "mp2";
+  if (/time\s*deposit|\btd\b/.test(hay)) return "td";
+  if (/gotrade|col\s*financial|firstmetro|ibkr|invest|crypto|btc|eth|etf|stock|reit|uitf|mutual/.test(hay)) return "invest";
+  if (/credit|visa|mastercard|jcb|amex|\bcc\b/.test(hay)) return "credit";
+  if (/spaylater|paylater|lazpaylater|atome|billease|home\s*credit|ggives|gcredit|sloan/.test(hay)) return "paylater";
+  if (/^lent\b|lent to|receivable|utang\s*sa\s*akin/.test(hay)) return "lent";
+  if (/^borrowed\b|\bloan\b|utang/.test(hay)) return "borrowed";
+  if (/^cash$|wallet on hand|petty cash/.test(hay)) return "cash";
+  if (/gcash|grabpay|coins\.ph|paypal|shopeepay|e-?wallet/.test(hay)) return "wallet";
+  if (/maya|seabank|gotyme|tonik|cimb|ownbank|netbank|bpi|bdo|unionbank|metrobank|landbank|rcbc|pnb|chinabank|security\s*bank|eastwest|savings|\bbank\b/.test(hay)) return "savings";
+  return "wallet";
+}
+
 export function isDuplicateTxn(cand, existingTxns) {
   return (existingTxns || []).some(t => {
     if (t.date !== cand.date || t.type !== cand.type) return false;
     if (Math.abs((Number(t.amount) || 0) - (Number(cand.amount) || 0)) >= 0.01) return false;
-    if (cand.type === "income") return !cand.to || t.to === cand.to;
+    if (cand.type === "income" || cand.type === "adjust") return !cand.to || t.to === cand.to;
     if (cand.type === "expense") return !cand.from || t.from === cand.from;
     return (!cand.from || t.from === cand.from) && (!cand.to || t.to === cand.to);
   });
@@ -178,10 +198,10 @@ export function mapCsvRows(rows, headers, mapping, accountId, existingTxns = [],
   for (const row of rows || []) {
     const date = parseFlexibleDate(get(row, mapping.date));
     if (!date) continue;
-    const desc = get(row, mapping.desc);
+    const desc = stripCsvFormulaPrefix(get(row, mapping.desc));
     const rawType = get(row, mapping.type).toLowerCase();
     if (rawType === "transfer" || rawType === "adjust") continue;
-    const rawCat = get(row, mapping.category);
+    const rawCat = stripCsvFormulaPrefix(get(row, mapping.category));
     let type = "expense";
     let amount = NaN;
 
@@ -232,4 +252,91 @@ export function mapCsvRows(rows, headers, mapping, accountId, existingTxns = [],
     out.push({ ...cand, dup, selected: !dup });
   }
   return out;
+}
+
+export function mapPitakaCsvRows(rows, headers, existingAccounts = [], existingTxns = [], validCategories = null) {
+  const low = (headers || []).map(h => String(h || "").toLowerCase().trim());
+  const idx = name => low.indexOf(name);
+  const cDate = idx("date");
+  const cType = idx("type");
+  const cAmt = idx("amount");
+  const cCur = idx("currency");
+  const cCat = idx("category");
+  const cFrom = idx("from");
+  const cTo = idx("to");
+  const cNote = idx("note");
+
+  const get = (row, col) => (col >= 0 && col < row.length ? String(row[col] ?? "").trim() : "");
+  const catOk = name => !validCategories || validCategories.includes(name);
+
+  const acctMap = new Map();
+  for (const a of existingAccounts || []) {
+    if (a && a.id && a.name) acctMap.set(String(a.name).trim().toLowerCase(), a.id);
+  }
+  const missingAccounts = [];
+  const counts = { expense: 0, income: 0, transfer: 0, adjust: 0 };
+
+  const resolveAcct = (rawName, currency) => {
+    const clean = stripCsvFormulaPrefix(rawName).trim();
+    if (!clean) return undefined;
+    const key = clean.toLowerCase();
+    if (acctMap.has(key)) return acctMap.get(key);
+    const slug = key.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 20) || "acct";
+    const id = `csv_acct_${slug}_${missingAccounts.length + 1}`;
+    const cur = String(currency || "").trim().toUpperCase() === "USD" ? "USD" : "PHP";
+    acctMap.set(key, id);
+    missingAccounts.push({ id, name: clean, kind: inferAccountKind(clean), currency: cur });
+    return id;
+  };
+
+  const out = [];
+  for (const row of rows || []) {
+    const date = parseFlexibleDate(get(row, cDate));
+    if (!date) continue;
+    const rawType = stripCsvFormulaPrefix(get(row, cType)).toLowerCase();
+    if (!["expense", "income", "transfer", "adjust"].includes(rawType)) continue;
+    const rawAmt = num(get(row, cAmt));
+    const amount = rawType === "adjust" ? m2(rawAmt) : m2(Math.abs(rawAmt));
+    if (!isFinite(amount) || (rawType === "adjust" ? amount === 0 : !(amount > 0))) continue;
+
+    const cur = stripCsvFormulaPrefix(get(row, cCur)).toUpperCase() === "USD" ? "USD" : "PHP";
+    const rawCat = stripCsvFormulaPrefix(get(row, cCat)).trim();
+    const note = stripCsvFormulaPrefix(get(row, cNote)).trim().slice(0, 120);
+    const fromName = stripCsvFormulaPrefix(get(row, cFrom)).trim();
+    const toName = stripCsvFormulaPrefix(get(row, cTo)).trim();
+
+    let fromId = rawType === "income" ? undefined : resolveAcct(fromName, cur);
+    let toId = rawType === "expense" ? undefined : resolveAcct(toName, cur);
+
+    if (rawType === "adjust" && !toId && fromId) {
+      toId = fromId;
+      fromId = undefined;
+    }
+
+    let category = "";
+    if (rawType === "expense" || rawType === "income") {
+      category = rawCat && catOk(rawCat) ? rawCat : guessCategoryFromText(note, rawType);
+      if (!catOk(category)) category = rawType === "income" ? "Other income" : "Other";
+    }
+
+    const opening = rawType === "adjust" && /opening/i.test(note);
+    const cand = {
+      date,
+      type: rawType,
+      amount,
+      currency: cur,
+      category: category || undefined,
+      note,
+      from: fromId,
+      to: toId,
+      fromName: fromName || undefined,
+      toName: toName || undefined,
+      opening: opening || undefined
+    };
+    const dup = isDuplicateTxn(cand, existingTxns);
+    counts[rawType]++;
+    out.push({ ...cand, dup, selected: !dup });
+  }
+
+  return { rows: out, missingAccounts, counts };
 }

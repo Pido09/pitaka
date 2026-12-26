@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { formatMoney, evalExpr, isExpr, validDate, addMonths, groupDigits, m2 } from "../js/utils.js";
 import {
   csvEscape, transactionsToCsv, parseCsvText, parseFlexibleDate,
-  detectBankPreset, guessCategoryFromText, isDuplicateTxn, mapCsvRows
+  detectBankPreset, guessCategoryFromText, isDuplicateTxn, mapCsvRows,
+  stripCsvFormulaPrefix, inferAccountKind, mapPitakaCsvRows
 } from "../js/csv.js";
 import {
   calcEqualShare, validateCategorySplit, buildCategorySplitTxns, buildKkbSplitTxns
@@ -603,4 +604,63 @@ const bDel = applyBulkAction([{ id: "p1", type: "expense", inst: { feeTxn: "f1" 
 assert.equal(bDel.txns.length, 1);
 assert.equal(bDel.txns[0].id, "k1");
 
-console.log("ALL Phase 1 + 2 + 3 + 4 + 5 + 6 unit tests PASSED!");
+// Pitaka CSV round-trip tests
+assert.equal(stripCsvFormulaPrefix("'=SUM(A1)"), "=SUM(A1)");
+assert.equal(stripCsvFormulaPrefix("'+123"), "+123");
+assert.equal(stripCsvFormulaPrefix("'-cmd"), "-cmd");
+assert.equal(stripCsvFormulaPrefix("'@foo"), "@foo");
+assert.equal(stripCsvFormulaPrefix("Jollibee"), "Jollibee");
+
+assert.equal(inferAccountKind("GCash"), "wallet");
+assert.equal(inferAccountKind("Maya Savings"), "savings");
+assert.equal(inferAccountKind("Pag-IBIG MP2"), "mp2");
+assert.equal(inferAccountKind("GoTrade"), "invest");
+assert.equal(inferAccountKind("UnionBank Visa"), "credit");
+assert.equal(inferAccountKind("SPayLater"), "paylater");
+assert.equal(inferAccountKind("Lent to Carlo"), "lent");
+assert.equal(inferAccountKind("Cash"), "cash");
+
+const rtAccounts = [
+  { id: "gc", name: "GCash", currency: "PHP" },
+  { id: "mb", name: "Maya Savings", currency: "PHP" },
+  { id: "wusd", name: "Wise USD", currency: "USD" }
+];
+const rtTxns = [
+  { id: "r1", ts: 1, date: "2026-12-01", type: "adjust", amount: 5000, to: "gc", note: "Opening balance" },
+  { id: "r2", ts: 2, date: "2026-12-02", type: "adjust", amount: -120.5, to: "gc", note: "Balance check" },
+  { id: "r3", ts: 3, date: "2026-12-03", type: "expense", amount: 245.5, from: "gc", category: "Food", note: "=Jollibee" },
+  { id: "r4", ts: 4, date: "2026-12-04", type: "income", amount: 100, to: "wusd", category: "Side hustle", note: "Client" },
+  { id: "r5", ts: 5, date: "2026-12-05", type: "transfer", amount: 1500, from: "gc", to: "mb", note: "Save" }
+];
+const rtCsv = transactionsToCsv(rtTxns, rtAccounts);
+const rtParsed = parseCsvText(rtCsv);
+assert.equal(detectBankPreset(rtParsed.headers).preset, "Pitaka");
+
+// Existing account match + missing USD account auto-creation + duplicate detection
+const existingAccts = [{ id: "existing_gc", name: "gcash", kind: "wallet", currency: "PHP" }];
+const existingTxns = [{ date: "2026-12-03", type: "expense", amount: 245.5, from: "existing_gc" }];
+const rtRes = mapPitakaCsvRows(rtParsed.rows, rtParsed.headers, existingAccts, existingTxns, ["Food", "Side hustle", "Other", "Other income"]);
+assert.equal(rtRes.rows.length, 5);
+assert.deepEqual(rtRes.counts, { expense: 1, income: 1, transfer: 1, adjust: 2 });
+assert.equal(rtRes.missingAccounts.length, 2);
+const createdUsd = rtRes.missingAccounts.find(a => a.name === "Wise USD");
+assert.ok(createdUsd && createdUsd.currency === "USD", "USD account should preserve currency");
+const createdMb = rtRes.missingAccounts.find(a => a.name === "Maya Savings");
+assert.ok(createdMb && createdMb.kind === "savings", "Maya Savings should infer savings kind");
+
+const rowExp = rtRes.rows.find(r => r.type === "expense");
+assert.equal(rowExp.dup, true);
+assert.equal(rowExp.selected, false);
+assert.equal(rowExp.note, "=Jollibee");
+assert.equal(rowExp.from, "existing_gc");
+
+const rowOpen = rtRes.rows.find(r => r.type === "adjust" && r.amount === 5000);
+assert.equal(rowOpen.opening, true);
+const rowNegAdj = rtRes.rows.find(r => r.type === "adjust" && r.amount === -120.5);
+assert.ok(rowNegAdj && rowNegAdj.to === "existing_gc" && !rowNegAdj.opening);
+
+const rowTr = rtRes.rows.find(r => r.type === "transfer");
+assert.equal(rowTr.from, "existing_gc");
+assert.equal(rowTr.to, createdMb.id);
+
+console.log("ALL Phase 1 + 2 + 3 + 4 + 5 + 6 + Pitaka CSV round-trip unit tests PASSED!");

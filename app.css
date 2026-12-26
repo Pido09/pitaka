@@ -1815,4 +1815,517 @@ label.btn:focus-within{outline:2px solid var(--focus);outline-offset:2px}
 #sc-list.compact .dd-card{padding:10px 12px;margin-bottom:6px}
 @media (max-width:380px){.wi-grid{grid-template-columns:1fr}.pd-row{grid-template-columns:auto 1fr 90px}}
 
+/* =====================================================================
+   Pitaka v50: Optional Obsidian Neo look, Hero cockpit, Wealth Hero,
+   Animated Health Ring, Interactive Forecast & 6m Charts, Tappable Heatmap
+   ===================================================================== */
+
+/* Seamless full-viewport ambient backdrop (prevents 70vh horizontal seam on desktop) */
+.bg-art::before{
+  inset:0;
+  height:100vh;
+  background:
+    radial-gradient(60% 52% at 12% 6%, var(--glow), transparent 65%),
+    radial-gradient(50% 48% at 92% 0%, var(--glow-2), transparent 65%);
+}
+
+/* ---------- Obsidian Neo Light (crisp slate canvas + flagship dark hero) ---------- */
+:root[data-look="obsidian"]{
+  --bg:#F6F8FB;
+  --surface:#FFFFFF;
+  --surface-2:#EDF2F7;
+  --line:#D1DCE8;
+  --line-strong:#94A3B8;
+  --text:#0F172A;
+  --text-2:#475569;
+  --neg:#B91C1C;
+  --neg-soft:#FEE2E2;
+  --on-neg:#FFFFFF;
+  --interest:#B45309;
+  --interest-text:#92400E;
+  --interest-soft:#FEF3C7;
+  --glow:rgba(22,163,74,.11);
+  --glow-2:rgba(59,130,246,.09);
+  --dot:rgba(15,23,42,.07);
+  --sh-1:0 1px 3px rgba(15,23,42,.06),0 1px 2px rgba(15,23,42,.04);
+  --sh-2:0 8px 24px -8px rgba(15,23,42,.15);
+  --sh-3:0 18px 40px -14px rgba(15,23,42,.26),0 4px 12px -4px rgba(15,23,42,.10);
+}
+:root[data-look="obsidian"] .tile[data-tile="earning"] .hero{
+  background:linear-gradient(155deg,#0F172A 0%,#15233E 56%,#0C2420 100%);
+  border:1px solid #243550;
+  color:#F8FAFC;
+  box-shadow:0 16px 36px -14px rgba(15,23,42,.42);
+}
+:root[data-look="obsidian"] .tile[data-tile="earning"] .hero::before{
+  opacity:.42;
+  background:repeating-radial-gradient(circle at center,transparent 0 14px,rgba(74,222,128,.16) 14px 15px);
+}
+:root[data-look="obsidian"] .tile[data-tile="earning"] .hero-lead,
+:root[data-look="obsidian"] .tile[data-tile="earning"] .hero-sub,
+:root[data-look="obsidian"] .tile[data-tile="earning"] .stat .k,
+:root[data-look="obsidian"] .tile[data-tile="earning"] .hero-num .unit{
+  color:#CBD5E1;
+}
+:root[data-look="obsidian"] .tile[data-tile="earning"] .hero-num,
+:root[data-look="obsidian"] .tile[data-tile="earning"] .hero-sub b,
+:root[data-look="obsidian"] .tile[data-tile="earning"] .stat .v{
+  color:#F8FAFC;
+}
+:root[data-look="obsidian"] .tile[data-tile="earning"] .hero-num.is-interest,
+:root[data-look="obsidian"] .tile[data-tile="earning"] .stat .v.gain{
+  color:#FBBF24;
+}
+:root[data-look="obsidian"] .tile[data-tile="earning"] .hero-num.is-neg{
+  color:#FCA5A5;
+}
+:root[data-look="obsidian"] .tile[data-tile="earning"] .stat-strip{
+  background:rgba(2,6,23,.40);
+  border-color:rgba(248,250,252,.13);
+}
+:root[data-look="obsidian"] .tile[data-tile="earning"] .stat+.stat{
+  border-left-color:rgba(248,250,252,.13);
+}
+:root[data-look="obsidian"] .tile[data-tile="earning"] .stat:active{
+  background:rgba(248,250,252,.08);
+}
+:root[data-look="obsidian"] .tile[data-tile="earning"] .pulse{
+  background:rgba(2,6,23,.40);
+  border-color:rgba(248,250,252,.13);
+  color:#E2E8F0;
+}
+:root[data-look="obsidian"] .tile[data-tile="earning"] .hero-switch{
+  background:rgba(248,250,252,.10);
+  border-color:rgba(248,250,252,.22);
+  color:#4ADE80;
+  box-shadow:none;
+}
+:root[data-look="obsidian"] .tile[data-tile="earning"] .hero-health-pill{
+  background:rgba(2,6,23,.48);
+  border-color:rgba(248,250,252,.18);
+  color:#F8FAFC;
+}
+:root[data-look="obsidian"] .nw-card{
+  background:
+    radial-gradient(110% 85% at 100% 0%,rgba(34,197,94,.22) 0%,transparent 58%),
+    linear-gradient(155deg,#10203A 0%,#0B1326 60%,#071A17 100%);
+  border:1px solid #263B59;
+  color:#F8FAFC;
+}
+:root[data-look="obsidian"] .dr-hero{
+  background:radial-gradient(120% 90% at 20% 10%,rgba(34,197,94,.24) 0%,#0B1326 65%,#050B18 100%);
+}
+:root[data-look="obsidian"] .nav{
+  background:rgba(255,255,255,.92);
+  border-color:#D1DCE8;
+}
+
+/* ---------- Obsidian Neo Dark (OLED Slate) ---------- */
+@media (prefers-color-scheme: dark){
+  :root[data-look="obsidian"]:not([data-theme="light"]){
+    --bg:#020617;
+    --surface:#0C1222;
+    --surface-2:#151F35;
+    --line:#24334C;
+    --line-strong:#3B4F70;
+    --text:#F8FAFC;
+    --text-2:#94A3B8;
+    --neg:#FCA5A5;
+    --neg-soft:#311018;
+    --on-neg:#1A0904;
+    --interest:#F0B341;
+    --interest-text:#F0B341;
+    --interest-soft:rgba(240,179,65,.16);
+    --toast-action:#8F5C05;
+    --glow:rgba(34,197,94,.16);
+    --glow-2:rgba(240,179,65,.09);
+    --dot:rgba(148,163,184,.08);
+    --sh-1:0 1px 0 rgba(255,255,255,.04) inset,0 4px 12px -4px rgba(0,0,0,.6);
+    --sh-2:0 1px 0 rgba(255,255,255,.05) inset,0 16px 36px -12px rgba(0,0,0,.78);
+    --sh-3:0 1px 0 rgba(255,255,255,.06) inset,0 22px 48px -12px rgba(0,0,0,.85);
+    color-scheme:dark;
+  }
+  :root[data-look="obsidian"]:not([data-theme="light"]) .tile[data-tile="earning"] .hero{
+    background:linear-gradient(155deg,#10203A 0%,#0B1326 55%,#081C19 100%);
+    border-color:#263B59;
+  }
+  :root[data-look="obsidian"]:not([data-theme="light"]) .tile[data-tile="earning"] .stat-strip,
+  :root[data-look="obsidian"]:not([data-theme="light"]) .tile[data-tile="earning"] .pulse{
+    background:rgba(2,6,23,.44);
+    border-color:rgba(248,250,252,.10);
+  }
+  :root[data-look="obsidian"]:not([data-theme="light"]) .nav{
+    background:rgba(10,15,29,.90);
+    border-color:#24334C;
+  }
+  :root[data-look="obsidian"]:not([data-theme="light"]) .drawer{
+    background:#0C1222;
+    border-right-color:#24334C;
+  }
+  :root[data-look="obsidian"]:not([data-theme="light"]) .tile[data-tile="earning"] .hero-num.is-interest{
+    color:#F0B341;
+  }
+}
+:root[data-look="obsidian"][data-theme="dark"]{
+  --bg:#020617;
+  --surface:#0C1222;
+  --surface-2:#151F35;
+  --line:#24334C;
+  --line-strong:#3B4F70;
+  --text:#F8FAFC;
+  --text-2:#94A3B8;
+  --neg:#FCA5A5;
+  --neg-soft:#311018;
+  --on-neg:#1A0904;
+  --interest:#F0B341;
+  --interest-text:#F0B341;
+  --interest-soft:rgba(240,179,65,.16);
+  --toast-action:#8F5C05;
+  --glow:rgba(34,197,94,.16);
+  --glow-2:rgba(240,179,65,.09);
+  --dot:rgba(148,163,184,.08);
+  --sh-1:0 1px 0 rgba(255,255,255,.04) inset,0 4px 12px -4px rgba(0,0,0,.6);
+  --sh-2:0 1px 0 rgba(255,255,255,.05) inset,0 16px 36px -12px rgba(0,0,0,.78);
+  --sh-3:0 1px 0 rgba(255,255,255,.06) inset,0 22px 48px -12px rgba(0,0,0,.85);
+  color-scheme:dark;
+}
+:root[data-look="obsidian"][data-theme="dark"] .tile[data-tile="earning"] .hero{
+  background:linear-gradient(155deg,#10203A 0%,#0B1326 55%,#081C19 100%);
+  border-color:#263B59;
+}
+:root[data-look="obsidian"][data-theme="dark"] .tile[data-tile="earning"] .stat-strip,
+:root[data-look="obsidian"][data-theme="dark"] .tile[data-tile="earning"] .pulse{
+  background:rgba(2,6,23,.44);
+  border-color:rgba(248,250,252,.10);
+}
+:root[data-look="obsidian"][data-theme="dark"] .nav{
+  background:rgba(10,15,29,.90);
+  border-color:#24334C;
+}
+:root[data-look="obsidian"][data-theme="dark"] .drawer{
+  background:#0C1222;
+  border-right-color:#24334C;
+}
+:root[data-look="obsidian"][data-theme="dark"] .tile[data-tile="earning"] .hero-num.is-interest{
+  color:#F0B341;
+}
+
+/* Desktop nav wrapper reset in obsidian */
+@media (min-width:960px){
+  :root[data-look="obsidian"] .nav,
+  :root[data-look="obsidian"][data-theme="dark"] .nav{
+    background:none;
+    border:0;
+  }
+}
+
+/* ---------- Hero Cockpit Top Bar & Health Score Pill ---------- */
+.hero-top{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px;
+  margin-bottom:6px;
+  flex-wrap:wrap;
+}
+.hero .hero-top .hero-lead{
+  padding-right:0;
+  margin:0;
+  flex:1 1 auto;
+  min-width:0;
+}
+.hero-actions{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex:none;
+}
+.tile[data-tile="earning"] .hero > .hero-top .hero-switch,
+.hero .hero-top .hero-switch{
+  position:relative;
+  top:auto;
+  right:auto;
+  min-height:36px;
+  padding:5px 10px 5px 8px;
+  border-radius:999px;
+}
+.hero-health-pill{
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  min-height:36px;
+  padding:5px 10px;
+  border-radius:999px;
+  border:var(--hair);
+  background:color-mix(in oklch,var(--surface) 88%,transparent);
+  color:var(--text);
+  font-size:.76rem;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+  transition:transform var(--d-fast) var(--ease-pop),background-color var(--d-fast) ease;
+}
+.hero-health-pill::before{content:"";position:absolute;inset:-4px}
+.hero-health-pill:active{transform:scale(.96)}
+.hero-health-pill i{width:7px;height:7px;border-radius:50%;flex:none;background:var(--brand)}
+.hero-health-pill.warn i{background:var(--interest)}
+.hero-health-pill.bad i{background:var(--neg)}
+.hero-num{color:var(--text)}
+.hero-num.is-interest{color:var(--interest-text)}
+.hero-num.is-neg{color:var(--neg)}
+.dd-prev-stage .hero-health-pill{display:none}
+.dd-prev-stage .hero-top{margin-bottom:2px}
+
+/* ---------- Quick Actions Semantic Tints ---------- */
+.qa{transition:transform var(--d-fast) var(--ease-pop)}
+.qa .ic{
+  color:var(--qa-c,var(--brand));
+  background:color-mix(in oklch,var(--qa-c,var(--brand)) 12%,var(--surface));
+  border:1px solid color-mix(in oklch,var(--qa-c,var(--brand)) 24%,transparent);
+  box-shadow:0 2px 8px -4px color-mix(in oklch,var(--qa-c,var(--brand)) 35%,transparent);
+}
+
+/* ---------- Accounts Wealth Composition Hero ---------- */
+.nw-top{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.nw-earn-pill{
+  border:1px solid rgba(240,179,65,.34);
+  background:rgba(240,179,65,.16);
+  color:#F0B341;
+  border-radius:999px;
+  padding:4px 10px;
+  font-size:.74rem;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+  min-height:28px;
+  position:relative;
+}
+.nw-earn-pill::after{content:"";position:absolute;inset:-8px -2px}
+.nw-earn-pill:active{transform:scale(.96)}
+.nw-v{font-size:clamp(1.65rem,8.2vw,2.25rem)}
+.nw-comp-bar{
+  display:flex;
+  height:7px;
+  border-radius:999px;
+  overflow:hidden;
+  gap:2px;
+  background:rgba(255,255,255,.10);
+  margin-top:12px;
+}
+.nw-comp-bar i{display:block;height:100%;border-radius:999px;transition:width var(--d-slow) var(--ease-out)}
+.nw-seg-liq{background:#4ADE80}
+.nw-seg-inv{background:#60A5FA}
+.nw-seg-debt{background:#F87171}
+.nw-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:0}
+.nw-dot.liq{background:#4ADE80}
+.nw-dot.inv{background:#60A5FA}
+.nw-dot.debt{background:#F87171}
+
+/* ---------- Activity Search Clear Button ---------- */
+.search input{padding-right:42px}
+.search-clear{
+  position:absolute;
+  right:4px;
+  top:50%;
+  transform:translateY(-50%);
+  width:40px;
+  height:40px;
+  display:grid;
+  place-items:center;
+  background:none;
+  border:0;
+  color:var(--text-2);
+  border-radius:50%;
+}
+.search-clear svg{position:static;transform:none;width:16px;height:16px}
+.search-clear:active{background:var(--surface-2)}
+
+/* ---------- Animated SVG Health Score Ring ---------- */
+.ol-ring{
+  position:relative;
+  width:54px;
+  height:54px;
+  flex:none;
+  display:grid;
+  place-items:center;
+}
+.ol-ring.lg{width:64px;height:64px}
+.ol-ring svg{width:100%;height:100%;display:block;transform:rotate(-90deg)}
+.ol-ring-arc{transition:stroke-dashoffset 700ms var(--ease-out)}
+.ol-ring-val{
+  position:absolute;
+  font-family:var(--font-sans);
+  font-weight:800;
+  font-size:1.05rem;
+  font-variant-numeric:tabular-nums;
+  color:var(--text);
+  line-height:1;
+}
+.ol-ring.lg .ol-ring-val{font-size:1.25rem}
+
+/* ---------- Interactive Cash-Flow Forecast Chart ---------- */
+.fc-card{
+  background:var(--surface);
+  border:var(--hair);
+  border-radius:var(--r-md);
+  padding:12px 12px 10px;
+  box-shadow:var(--sh-1);
+}
+.fc-callout{
+  display:flex;
+  justify-content:space-between;
+  align-items:baseline;
+  gap:8px;
+  flex-wrap:wrap;
+  margin-bottom:6px;
+}
+.fc-callout-l{
+  font-size:.78rem;
+  font-weight:600;
+  color:var(--text-2);
+}
+.fc-callout-r{
+  display:flex;
+  align-items:baseline;
+  gap:6px;
+  font-variant-numeric:tabular-nums;
+}
+.fc-callout-r b{
+  font-size:1.05rem;
+  font-weight:800;
+  color:var(--text);
+}
+.fc-callout-r b.neg{color:var(--neg)}
+.fc-delta{
+  font-size:.72rem;
+  font-weight:700;
+  padding:2px 7px;
+  border-radius:999px;
+  background:var(--surface-2);
+  color:var(--text-2);
+}
+.fc-delta.pos{background:color-mix(in oklch,var(--pos) 14%,var(--surface));color:var(--pos)}
+.fc-delta.neg{background:color-mix(in oklch,var(--neg) 14%,var(--surface));color:var(--neg)}
+.fc-svg{width:100%;height:158px;display:block}
+.fc-pills{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:6px;
+  margin-top:8px;
+}
+.fc-pill{
+  position:relative;
+  border:var(--hair);
+  background:var(--surface-2);
+  color:var(--text-2);
+  border-radius:10px;
+  padding:6px 6px;
+  font-size:.74rem;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  text-align:center;
+  min-height:38px;
+  transition:background-color var(--d-fast) ease,color var(--d-fast) ease,border-color var(--d-fast) ease,transform var(--d-fast) var(--ease-pop);
+}
+.fc-pill::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
+.fc-pill span{display:block;font-size:.66rem;font-weight:600;opacity:.85}
+.fc-pill[aria-pressed="true"]{
+  background:var(--brand-soft);
+  border-color:color-mix(in oklch,var(--brand) 48%,var(--line));
+  color:var(--brand);
+}
+.fc-pill:active{transform:scale(.97)}
+
+/* ---------- 6-Month Cash Flow Summary Strip ---------- */
+.bars6-meta{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:6px 12px;
+  flex-wrap:wrap;
+  background:var(--surface);
+  border:var(--hair);
+  border-radius:var(--r-sm);
+  padding:8px 12px;
+  margin-bottom:8px;
+  font-size:.78rem;
+  font-variant-numeric:tabular-nums;
+  color:var(--text-2);
+}
+.bars6-meta .b6-m{font-weight:700;color:var(--text)}
+.bars6-meta .b6-vals{display:flex;gap:10px;flex-wrap:wrap;font-weight:700}
+.bars6 .col.is-active{background:color-mix(in oklch,var(--brand) 9%,transparent)}
+
+/* ---------- Tappable No-Spend Heatmap ---------- */
+.hm-detail{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+  padding:8px 12px;
+  border-radius:var(--r-sm);
+  background:var(--surface-2);
+  border:var(--hair);
+  font-size:.8rem;
+  margin-bottom:8px;
+}
+.hm-detail-t{font-weight:700;color:var(--text)}
+.hm-detail-s{color:var(--text-2);font-variant-numeric:tabular-nums}
+button.hm-cell{
+  padding:0;
+  cursor:pointer;
+  transition:transform var(--d-fast) var(--ease-pop),box-shadow var(--d-fast) ease;
+}
+button.hm-cell:active{transform:scale(.94)}
+.hm-cell.is-sel{
+  box-shadow:0 0 0 2px var(--brand);
+  position:relative;
+  z-index:1;
+}
+@media (max-width:380px){
+  .set-row .seg.compact{width:100%}
+  .set-row .seg.compact button{padding:7px 8px;font-size:.8rem}
+  .fc-pill{font-size:.7rem;padding:6px 4px}
+}
+
+/* ---------- Pass 2 Responsive & Polish Fixes ---------- */
+.set-row .seg.compact{flex:none;max-width:100%;min-width:0}
+.set-row .seg.compact button{white-space:nowrap}
+dialog{overflow-x:hidden;overflow-y:auto}
+.sheet{overflow-x:clip}
+.tpl-strip{max-width:100%;min-width:0;overflow-x:auto}
+.catgrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tile[data-tile="earning"] .stat{padding:10px 8px}
+.tile[data-tile="earning"] .stat .k{font-size:.7rem}
+#af-sum{white-space:normal}
+#af-sum .amt{display:inline-block;white-space:nowrap}
+@media (max-width:360px){
+  .appbar{gap:6px}
+  .appbar-left{gap:6px;min-width:0}
+  .brand{font-size:1.15rem;white-space:nowrap}
+  .appbar-right{gap:2px;flex:none}
+  .sync{white-space:nowrap;font-size:.7rem;gap:4px}
+  .nav-in{grid-template-columns:repeat(2,minmax(0,1fr)) 58px repeat(2,minmax(0,1fr))}
+  .nav button[data-go]{padding:8px 0 10px;font-size:.66rem;min-width:0;overflow:hidden}
+  .nav button[data-go] svg{padding:3px 10px}
+  .nav .fab{width:52px;height:52px}
+  .catgrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+:root[data-size="large"] .sync{white-space:nowrap}
+@media (max-width:360px){
+  :root[data-size="large"] .brand{font-size:1.05rem}
+  :root[data-size="large"] .sync{font-size:.64rem;max-width:88px;overflow:hidden;text-overflow:ellipsis}
+  :root[data-size="large"] .nav button[data-go]{font-size:.62rem}
+  :root[data-size="large"] .nav button[data-go] svg{padding:2px 8px}
+  :root[data-size="large"] .nav .fab{width:48px;height:48px}
+  :root[data-size="large"] .nav-in{grid-template-columns:repeat(2,minmax(0,1fr)) 54px repeat(2,minmax(0,1fr))}
+}
 

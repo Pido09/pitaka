@@ -56,14 +56,15 @@
   <section id="v-accounts" hidden aria-label="Accounts">
     <div class="section-h"><h1 class="page-title" style="margin:0">Accounts</h1><button type="button" class="btn" id="add-acct">Add account</button></div>
     <div class="seg compact acct-view" id="acct-view" role="group" aria-label="Show accounts as"><button type="button" data-view="cards" aria-pressed="true">Cards</button><button type="button" data-view="list" aria-pressed="false">List</button></div>
-    <div id="acct-list" style="margin-top:var(--s-4)"></div>
+    <div class="chips" id="acct-filter" role="group" aria-label="Filter accounts" style="margin-top:var(--s-3);margin-bottom:0"></div>
+    <div id="acct-list" style="margin-top:var(--s-3)"></div>
     <p class="note">Tap an account to see its details, update its balance, or change its settings.</p>
   </section>
 
   <!-- ACTIVITY -->
   <section id="v-activity" hidden aria-label="Activity">
-    <h1 class="page-title">Activity</h1>
-    <div class="search"><span data-icon="search" aria-hidden="true"></span><input id="f-q" type="search" placeholder="Search notes, categories, people" aria-label="Search transactions"></div>
+    <div class="section-h" style="margin-bottom:var(--s-3)"><h1 class="page-title" style="margin:0">Activity</h1><button type="button" class="btn sm" id="act-csv-btn">Import CSV</button></div>
+    <div class="search"><span data-icon="search" aria-hidden="true"></span><input id="f-q" type="search" placeholder="Search notes, categories, people" aria-label="Search transactions"><button type="button" class="search-clear" id="f-q-clear" aria-label="Clear search" hidden><span data-icon="x" aria-hidden="true"></span></button></div>
     <div class="chips" role="group" aria-label="Filter by type" id="f-type">
       <button type="button" class="chip" data-ft="" aria-pressed="true">All</button>
       <button type="button" class="chip" data-ft="expense" aria-pressed="false">Expenses</button>
@@ -86,6 +87,7 @@
     <button type="button" class="review-link" data-yearreview><span data-icon="chart" aria-hidden="true"></span><span>Year in review &amp; bonus split</span><span data-icon="down" aria-hidden="true" class="chev"></span></button>
     <div class="kpis" id="kpis"></div>
     <div class="section"><div class="section-h"><h2>Income and spending</h2></div>
+      <div class="bars6-meta" id="bars6-meta" aria-live="polite"></div>
       <div class="bars6" id="bars6"></div>
       <div class="legend"><span><i style="background:var(--brand)"></i>Income</span><span><i style="background:var(--neg)"></i>Spending</span></div></div>
     <div class="section"><div class="section-h"><h2>Budgets</h2><button type="button" class="link" data-budgets>Details</button></div><div id="sum-budgets"></div></div>
@@ -160,6 +162,7 @@
   <nav aria-label="Quick settings">
     <button type="button" class="d-item" role="switch" id="dr-hide" aria-checked="false"><span data-icon="eye"></span>Hide amounts<span class="sw"><span class="switch"></span></span></button>
     <button type="button" class="d-item" id="dr-theme"><span data-icon="moon"></span><span id="dr-theme-label">Theme: System</span></button>
+    <button type="button" class="d-item" id="dr-look"><span data-icon="spark"></span><span id="dr-look-label">Look: Classic Paper</span></button>
     <button type="button" class="d-item" data-dr="settings"><span data-icon="gear"></span>Settings</button>
   </nav>
   <div class="drawer-foot" id="dr-foot"><div>Swipe from the left edge anytime to open this menu.</div><div class="dr-credit">Pitaka · Developed by <b>CloudyBoi</b></div></div>
@@ -503,9 +506,10 @@
     </div></section>
 
     <section class="set-group" aria-labelledby="sg-look"><h4 id="sg-look">Look</h4><div class="set-card">
+      <div class="set-row"><div><div class="t">Visual look</div><div class="s">Classic Paper or sleek OLED Obsidian Neo</div></div><div class="seg compact" role="group" aria-label="Visual look" id="st-look"><button type="button" data-v="classic">Classic</button><button type="button" data-v="obsidian">Obsidian</button></div></div>
       <div class="set-row"><div><div class="t">Theme</div></div><div class="seg compact" role="group" aria-label="Theme" id="st-theme"><button type="button" data-v="system">System</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
       <div class="set-row" style="display:block"><div class="t" id="st-accent-label" style="margin-bottom:8px">Accent color</div><div class="swatches" id="st-accent" role="group" aria-labelledby="st-accent-label"></div></div>
-      <div class="set-row"><div><div class="t">Big number on Home</div><div class="s">What the large figure at the top shows</div></div><select id="st-hero" aria-label="Big number on Home"><option value="interest">Earning today</option><option value="networth">Net worth</option><option value="spent">Spent this month</option><option value="left">Left to spend</option><option value="cash">Cash on hand</option></select></div>
+      <div class="set-row"><div><div class="t">Big number on Home</div><div class="s">What the large figure at the top shows</div></div><select id="st-hero" aria-label="Big number on Home"><option value="interest">Earning today</option><option value="safe">Safe to spend today</option><option value="networth">Net worth</option><option value="spent">Spent this month</option><option value="left">Left to spend</option><option value="cash">Cash on hand</option></select></div>
       <div class="set-row"><div><div class="t">Visual effects</div><div class="s">Calm removes the background pattern, glows and moving menu art</div></div><select id="st-fx" aria-label="Visual effects"><option value="full">Full</option><option value="calm">Calm</option></select></div>
       <div class="set-row"><div><div class="t">Moving background</div><div class="s">A slow, soft gradient behind the app. Pauses when the app is in the background.</div></div><button type="button" class="set-switch" role="switch" id="st-bgmotion" aria-checked="true" aria-label="Moving background"><span class="switch"></span></button></div>
       <div class="set-row"><div><div class="t">Text size</div></div><div class="seg compact" role="group" aria-label="Text size" id="st-size"><button type="button" data-v="default">Default</button><button type="button" data-v="large">Large</button></div></div>
@@ -861,9 +865,12 @@
       <span class="tag" id="ci-preset" hidden></span>
     </div>
     <div id="ci-body" hidden>
-      <label for="ci-acct">Import into account</label>
-      <select id="ci-acct"></select>
-      <details style="margin-top:var(--s-3)">
+      <div class="callout" id="ci-pitaka-note" hidden></div>
+      <div id="ci-acct-wrap">
+        <label for="ci-acct">Import into account</label>
+        <select id="ci-acct"></select>
+      </div>
+      <details id="ci-map-wrap" style="margin-top:var(--s-3)">
         <summary style="cursor:pointer;font-weight:600;color:var(--brand);font-size:.88rem">Column mapping</summary>
         <div class="ci-map">
           <div><label for="ci-col-date">Date column</label><select id="ci-col-date"></select></div>

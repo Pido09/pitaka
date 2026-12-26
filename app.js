@@ -5,7 +5,7 @@ import {
   m2, evalExpr, isExpr, groupDigits
 } from "./js/utils.js";
 import { uiConfirm, uiPrompt } from "./js/modals.js";
-import { transactionsToCsv, parseCsvText, detectBankPreset, mapCsvRows } from "./js/csv.js";
+import { transactionsToCsv, parseCsvText, detectBankPreset, mapCsvRows, stripCsvFormulaPrefix, inferAccountKind, mapPitakaCsvRows } from "./js/csv.js";
 import { consumeSharedReceipt } from "./js/share.js";
 import { calcEqualShare, validateCategorySplit, buildCategorySplitTxns, buildKkbSplitTxns } from "./js/splits.js";
 import {
@@ -300,7 +300,7 @@ function migrate(s){
   if (!Array.isArray(s.sinkingFunds)) s.sinkingFunds = [];
   if (!s.priceHistory || typeof s.priceHistory !== "object") s.priceHistory = {};
   s.accounts.forEach(a => { if (a.name==="GoTrade (VOO)") a.name = "GoTrade"; if (a.name==="Coins.ph (BTC)") a.name = "Coins.ph"; });
-  s.prefs = Object.assign({theme:"system", accent:"green", size:"default", hide:false, quips:false, handle:true, startTab:"home", defaultAcct:"", emoji:"👛", coachTone:"direct"}, s.prefs||{});
+  s.prefs = Object.assign({theme:"system", look:"classic", accent:"green", size:"default", hide:false, quips:false, handle:true, startTab:"home", defaultAcct:"", emoji:"👛", coachTone:"direct"}, s.prefs||{});
   if (s.dashboard && !s.dashboard.some(d=>d.id==="bigbuys")){ const i = s.dashboard.findIndex(d=>d.id==="recent"); const on = i>=0 ? s.dashboard[i].on : true; if (i>=0) s.dashboard[i] = {id:"bigbuys", on}; else s.dashboard.push({id:"bigbuys", on}); s.dashboard.push({id:"recent", on:false}); }
   if (!s.dashboard) s.dashboard = DEFAULT_DASH.map(id=>({id, on: !DASH_OFF.includes(id)}));
   else {
@@ -854,8 +854,8 @@ const TILE = {
       <div class="stat-strip"><div class="stat"><div class="k">Net worth</div><div class="v">${esc(pesoShort(net))}</div></div><div class="stat"><div class="k">Interest, this month</div><div class="v gain">${esc(peso(mi))}</div></div><div class="stat"><div class="k">Spent, this month</div><div class="v">${esc(pesoShort(spent))}</div></div></div>${pulseHtml()}</div>`;
   },
   quick(){ return `<div class="quick" role="group" aria-label="Quick add" style="margin-top:0">
-      <button class="qa" data-quick="expense"><span class="ic">${icon("minus")}</span>Expense</button><button class="qa" data-quick="income"><span class="ic">${icon("plus")}</span>Income</button>
-      <button class="qa" data-quick="transfer"><span class="ic">${icon("swap")}</span>Transfer</button><button class="qa" data-quick="balance"><span class="ic">${icon("sync")}</span>Update</button></div>`; },
+      <button class="qa" data-quick="expense" style="--qa-c:var(--neg)"><span class="ic">${icon("minus")}</span>Expense</button><button class="qa" data-quick="income" style="--qa-c:var(--brand)"><span class="ic">${icon("plus")}</span>Income</button>
+      <button class="qa" data-quick="transfer" style="--qa-c:var(--blue-600)"><span class="ic">${icon("swap")}</span>Transfer</button><button class="qa" data-quick="balance" style="--qa-c:var(--interest)"><span class="ic">${icon("sync")}</span>Update</button></div>`; },
   templates(){ return tileH("Templates", `<button class="link" data-managetpl>Manage</button>`) + `<div class="tpl-row">${state.templates.map(tplChip).join("")}<button class="tpl add" data-newtpl>${icon("plus",18)} New</button></div>`; },
   setup(){ return setupHtml(); },
   alerts(){ const h = alertsHtml(); return h ? `<div class="alerts" style="margin-top:0">${h}</div>` : ""; },
@@ -882,7 +882,7 @@ const TILE = {
   },
   cashflow(){ const {inc,exp} = monthTotals(todayStr().slice(0,7)); const left = inc-exp;
     return tileH("Cash flow, this month") + `<div class="kpis"><div class="kpi"><div class="k">Income</div><div class="v pos">${esc(pesoShort(inc))}</div></div><div class="kpi"><div class="k">Spending</div><div class="v neg">${esc(pesoShort(exp))}</div></div><div class="kpi" style="grid-column:1/-1;border-left:0"><div class="k">Left over</div><div class="v">${esc(pesoShort(left))}</div><div class="s">${inc>0?`You kept ${(left/inc*100).toFixed(0)}% of your income`:"Add income to see how much you keep"}</div></div></div>`; },
-  cashtrend(){ return tileH("Cash flow trend") + `<div class="bars6">${bars6Inner(todayStr().slice(0,7))}</div><div class="legend"><span><i style="background:var(--brand)"></i>Income</span><span><i style="background:var(--neg)"></i>Spending</span></div>`; },
+  cashtrend(){ const mk = todayStr().slice(0,7); return tileH("Cash flow trend") + `<div class="bars6-meta">${bars6MetaHtml(mk)}</div><div class="bars6">${bars6Inner(mk)}</div><div class="legend"><span><i style="background:var(--brand)"></i>Income</span><span><i style="background:var(--neg)"></i>Spending</span></div>`; },
   compare(){
     const mk = todayStr().slice(0,7), lm = shiftMonth(mk,-1), day = new Date().getDate();
     const a = monthExpenses(mk), b = monthExpenses(lm, day);
@@ -961,6 +961,10 @@ function catTrendsHtml(mk, max){
   if (!rows.length) return `<div class="empty">Trends appear once you record some spending.</div>`;
   return `<div class="list">${rows.map(r=>`<button class="row" data-cat-open="${esc(r.n)}">${catAvatar(r.n)}<span class="body"><span class="t" style="display:block">${esc(r.n)}</span><span style="display:block">${deltaText(r.cur, r.avg)}</span></span>${sparkSvg(r.vals, catColor(r.n))}<span class="end amt" style="min-width:70px">${esc(pesoShort(r.cur))}</span></button>`).join("")}</div>`;
 }
+function bars6MetaHtml(mk){
+  const t = monthTotals(mk), net = t.inc - t.exp;
+  return `<span class="b6-m">${esc(monthName(mk))}</span><span class="b6-vals"><span class="pos">+${esc(pesoShort(t.inc))}</span><span class="neg">−${esc(pesoShort(t.exp))}</span><span>${net>=0?"+":""}${esc(pesoShort(net))}</span></span>`;
+}
 function bars6Inner(mk){
   const months = [...Array(6)].map((_,i)=>shiftMonth(mk, i-5)), data = months.map(monthTotals), max = Math.max(1,...data.map(d=>Math.max(d.inc,d.exp)));
   return months.map((m,i)=>`<div class="col" role="img" aria-label="${esc(monthName(m))}: income ${esc(peso(data[i].inc))}, spending ${esc(peso(data[i].exp))}"><div class="pair"><i style="height:${data[i].inc/max*100}%;background:var(--brand)"></i><i style="height:${data[i].exp/max*100}%;background:var(--neg)"></i></div><div class="lbl"${m===mk?' style="color:var(--text);font-weight:700"':""}>${esc(monthName(m,false))}</div></div>`).join("");
@@ -1032,21 +1036,64 @@ function txRow(t, withDate){
     <span class="body"><span class="t" style="display:block">${esc(i.title)}${inst}</span><span class="s" style="display:block">${withDate?esc(fmtDate(t.date))+" · ":""}${esc(t.note||i.sub||"")}</span></span>
     <span class="end"><span class="amt ${i.cls}">${i.sign}${esc(amtTxt)}</span></span><span class="chev" aria-hidden="true">${icon("chevron")}</span></button></div>`;
 }
+let acctFilter = "all";
+const ACCT_BUCKET = a => ["cash","wallet","savings"].includes(a.kind) ? "liquid" : ["mp2","td","invest","lent"].includes(a.kind) ? "invest" : "debt";
 function renderAccounts(){
-  if (!state.accounts.length){ $("#acct-list").innerHTML = `<div class="empty">No accounts yet.</div>`; return; }
+  if (!state.accounts.length){
+    if ($("#acct-filter")) $("#acct-filter").innerHTML = "";
+    $("#acct-list").innerHTML = `<div class="empty">No accounts yet.</div>`;
+    return;
+  }
   const asCards = (state.prefs.acctView || "cards") === "cards";
   $$("#acct-view button").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.view==="cards") === asCards)));
-  let assets = 0, debts = 0;
-  for (const a of state.accounts){ const v = calc.res[a.id].value; if (v >= 0) assets += v; else debts += -v; }
-  const summary = `<div class="nw-card"><div class="nw-k">Net worth</div><div class="nw-v">${esc(pesoShort(assets - debts))}</div>
-    <div class="nw-split"><div><span>You have</span><b>${esc(pesoShort(assets))}</b></div><div><span>You owe</span><b>${esc(pesoShort(debts))}</b></div><div><span>Accounts</span><b>${state.accounts.length}</b></div></div></div>`;
+  let assets = 0, debts = 0, liquid = 0, invest = 0, debtTot = 0, dailyInt = 0;
+  const counts = { all: state.accounts.length, liquid: 0, invest: 0, debt: 0 };
+  for (const a of state.accounts){
+    const r = calc.res[a.id];
+    const v = r.value;
+    dailyInt += r.today || 0;
+    counts[ACCT_BUCKET(a)]++;
+    if (v >= 0) assets += v; else debts += -v;
+    if (["cash","wallet","savings"].includes(a.kind)){ if (v >= 0) liquid += v; else debtTot += -v; }
+    else if (["mp2","td","invest","lent"].includes(a.kind)){ if (v >= 0) invest += v; else debtTot += -v; }
+    else { debtTot += Math.max(0, owedOn(a.id)); }
+  }
+  const compSum = Math.max(1, liquid + invest + debtTot);
+  const pLiq = (liquid / compSum * 100).toFixed(1);
+  const pInv = (invest / compSum * 100).toFixed(1);
+  const pDebt = (debtTot / compSum * 100).toFixed(1);
+  const earnPill = dailyInt > 0.005 ? `<button type="button" class="nw-earn-pill" data-insight="interest">+${esc(peso(dailyInt))}/d</button>` : "";
+  const summary = `<div class="nw-card">
+    <div class="nw-top"><div class="nw-k">Net worth</div>${earnPill}</div>
+    <div class="nw-v">${esc(pesoShort(assets - debts))}</div>
+    <div class="nw-comp-bar" aria-hidden="true">${liquid>0?`<i class="nw-seg-liq" style="width:${pLiq}%"></i>`:""}${invest>0?`<i class="nw-seg-inv" style="width:${pInv}%"></i>`:""}${debtTot>0?`<i class="nw-seg-debt" style="width:${pDebt}%"></i>`:""}</div>
+    <div class="nw-split">
+      <div><span><i class="nw-dot liq" aria-hidden="true"></i>Liquid</span><b>${esc(pesoShort(liquid))}</b></div>
+      <div><span><i class="nw-dot inv" aria-hidden="true"></i>Invest</span><b>${esc(pesoShort(invest))}</b></div>
+      <div><span><i class="nw-dot debt" aria-hidden="true"></i>Debt</span><b>${esc(pesoShort(debtTot))}</b></div>
+    </div>
+  </div>`;
+  if ($("#acct-filter")){
+    $("#acct-filter").innerHTML = [
+      ["all", `All (${counts.all})`],
+      ["liquid", `Liquid (${counts.liquid})`],
+      ["invest", `Invest (${counts.invest})`],
+      ["debt", `Debt (${counts.debt})`]
+    ].map(([k, l]) => `<button type="button" class="chip" data-afilt="${k}" aria-pressed="${acctFilter===k}">${l}</button>`).join("");
+  }
   $("#acct-list").innerHTML = summary + GROUPS.map(g => {
-    const list = state.accounts.filter(a=>KIND[a.kind].group===g); if (!list.length) return "";
+    const list = state.accounts.filter(a => KIND[a.kind].group === g && (acctFilter === "all" || ACCT_BUCKET(a) === acctFilter));
+    if (!list.length) return "";
     const tot = list.reduce((s,a)=>s+calc.res[a.id].value,0);
     const body = asCards ? `<div class="wallet">${list.map(a => walletCard(a)).join("")}</div>` : `<div class="list">${list.map(a=>acctRow(a,{showToday:true})).join("")}</div>`;
     return `<div class="group-label"><span>${esc(g)}</span><span>${esc(pesoShort(tot))}</span></div>${body}`;
   }).join("");
 }
+$("#acct-filter")?.addEventListener("click", e => {
+  const b = e.target.closest("[data-afilt]"); if (!b) return;
+  acctFilter = b.dataset.afilt;
+  renderAccounts(true);
+});
 
 /* ---------- activity ---------- */
 let fType = "", actLimit = 100, lastActKey = "", lastActFiltered = [], lastActStats = {count:0, sp:0, inc:0};
@@ -1054,7 +1101,9 @@ function renderActivity(){
   const fa = $("#f-acct"), cur = fa.value;
   fa.innerHTML = `<option value="">All accounts</option>` + state.accounts.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join("");
   fa.value = state.accounts.some(a=>a.id===cur) ? cur : "";
-  const q = $("#f-q").value.trim().toLowerCase();
+  const qRaw = $("#f-q").value;
+  if ($("#f-q-clear")) $("#f-q-clear").hidden = !qRaw.length;
+  const q = qRaw.trim().toLowerCase();
   const key = [fType, fa.value, q, typeof AF!=="undefined"?AF.range:"", typeof AF!=="undefined"?AF.from:"", typeof AF!=="undefined"?AF.to:"", typeof AF!=="undefined"?AF.cat:"", typeof AF!=="undefined"?AF.min:"", typeof AF!=="undefined"?AF.max:""].join("|");
   if (key !== lastActKey){ actLimit = 100; lastActKey = key; }
   const list = state.txns.filter(t => (!fa.value || t.from===fa.value || t.to===fa.value) && (!fType || t.type===fType)
@@ -1072,7 +1121,11 @@ function renderActivity(){
   const more = list.length > actLimit ? `<div class="act-more-wrap"><button type="button" class="btn" id="act-more">Show more (${list.length - actLimit} remaining)</button></div>` : "";
   $("#act-list").innerHTML = days.map(g => {
     const out = g.items.filter(t=>t.type==="expense").reduce((s,t)=>s+Number(t.amount),0);
-    return `<div class="day-label"><span>${esc(dayHeading(g.d))}</span><span>${out?"Spent "+esc(peso(out)):""}</span></div><div class="list">${g.items.map(t=>txRow(t,false)).join("")}</div>`;
+    const inc = g.items.filter(t=>t.type==="income").reduce((s,t)=>s+Number(t.amount),0);
+    const parts = [];
+    if (inc > 0) parts.push(`<span class="pos">+${esc(peso(inc, inc%1?2:0))}</span>`);
+    if (out > 0) parts.push(`Spent ${esc(peso(out, out%1?2:0))}`);
+    return `<div class="day-label"><span>${esc(dayHeading(g.d))}</span><span>${parts.join(" · ")}</span></div><div class="list">${g.items.map(t=>txRow(t,false)).join("")}</div>`;
   }).join("") + more + `<p class="note" style="text-align:center">Tap a record to edit it. Swipe left to delete.</p>`;
   const moreBtn = $("#act-more");
   if (moreBtn) moreBtn.onclick = () => { actLimit += 100; renderActivity(); };
@@ -1080,7 +1133,17 @@ function renderActivity(){
 $("#f-type").onclick = e => { const b = e.target.closest("[data-ft]"); if (!b) return; fType = b.dataset.ft; $$("#f-type .chip").forEach(c=>c.setAttribute("aria-pressed", String(c===b))); renderActivity(); };
 let fQTimer = null;
 $("#f-acct").onchange = () => renderActivity();
-$("#f-q").oninput = () => { clearTimeout(fQTimer); fQTimer = setTimeout(() => renderActivity(), 120); };
+$("#f-q").oninput = () => {
+  if ($("#f-q-clear")) $("#f-q-clear").hidden = !$("#f-q").value.length;
+  clearTimeout(fQTimer); fQTimer = setTimeout(() => renderActivity(), 120);
+};
+$("#f-q-clear")?.addEventListener("click", () => {
+  $("#f-q").value = "";
+  $("#f-q-clear").hidden = true;
+  $("#f-q").focus();
+  renderActivity(true);
+});
+$("#act-csv-btn")?.addEventListener("click", () => $("#st-import-csv-btn")?.click());
 
 /* ---------- summary ---------- */
 let sumMonth = todayStr().slice(0,7);
@@ -1158,6 +1221,7 @@ function renderSummary(){
     <div class="kpi"><div class="k">Spending</div><div class="v neg">${esc(pesoShort(exp))}</div></div>
     <div class="kpi"><div class="k">Left over</div><div class="v">${esc(pesoShort(saved))}</div><div class="s">${rate==null?"Add income to see your savings rate":`You kept ${rate.toFixed(0)}% of your income`}</div></div>
     <div class="kpi"><div class="k">Interest earned</div><div class="v gain">${mk===cur?esc(peso(intM)):"—"}</div><div class="s">${mk===cur?"So far, after tax":"Shown for the current month"}</div></div>`;
+  if ($("#bars6-meta")) $("#bars6-meta").innerHTML = bars6MetaHtml(mk);
   $("#bars6").innerHTML = bars6Inner(mk);
 
   const me = monthExpenses(mk), ce = Object.entries(me.by).sort((a,b)=>b[1]-a[1]);
@@ -2224,14 +2288,20 @@ const darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
 const isDark = () => state.prefs.theme==="dark" || (state.prefs.theme==="system" && darkMQ.matches);
 function applyPrefs(){
   const root = document.documentElement, pr = state.prefs;
+  const look = pr.look === "obsidian" ? "obsidian" : "classic";
+  root.setAttribute("data-look", look);
   if (pr.theme==="system") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", pr.theme);
   root.setAttribute("data-size", pr.size);
   const a = ACCENTS[pr.accent] || ACCENTS.green, dark = isDark();
-  root.style.setProperty("--brand", dark ? a.d : a.l);
-  root.style.setProperty("--brand-soft", dark ? a.ds : a.ls);
-  root.style.setProperty("--pos", dark ? a.d : a.l);
-  root.style.setProperty("--on-brand", dark ? "#08120E" : "#FFFFFF");
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0D1612" : "#F5F8F6");
+  const isObsGreen = look === "obsidian" && (pr.accent || "green") === "green";
+  const brand = isObsGreen ? (dark ? "#22C55E" : "#15803D") : (dark ? a.d : a.l);
+  const brandSoft = isObsGreen ? (dark ? "rgba(34,197,94,.16)" : "#DCFCE7") : (dark ? a.ds : a.ls);
+  const onBrand = isObsGreen ? (dark ? "#052E16" : "#FFFFFF") : (dark ? "#08120E" : "#FFFFFF");
+  root.style.setProperty("--brand", brand);
+  root.style.setProperty("--brand-soft", brandSoft);
+  root.style.setProperty("--pos", brand);
+  root.style.setProperty("--on-brand", onBrand);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", look === "obsidian" ? (dark ? "#020617" : "#F6F8FB") : (dark ? "#0D1612" : "#F5F8F6"));
   $("#edge-handle").hidden = !pr.handle;
 }
 darkMQ.addEventListener?.("change", () => { if (state.prefs.theme==="system") applyPrefs(); });
@@ -2244,12 +2314,14 @@ function renderChrome(){
   $("#eye-btn").setAttribute("aria-pressed", String(pr.hide)); $("#eye-btn").setAttribute("aria-label", pr.hide ? "Show amounts" : "Hide amounts");
   $("#dr-hide").setAttribute("aria-checked", String(pr.hide));
   $("#dr-theme-label").textContent = `Theme: ${({system:"System",light:"Light",dark:"Dark"})[pr.theme]}`;
+  if ($("#dr-look-label")) $("#dr-look-label").textContent = `Look: ${pr.look === "obsidian" ? "Obsidian Neo" : "Classic Paper"}`;
   $("#dr-theme").querySelector("[data-icon]").innerHTML = icon(isDark() ? "moon" : "sun");
 }
 function setPref(k, v, msg){ state.prefs[k] = v; save(); applyPrefs(); render(); if ($("#d-settings").open) renderSettings(); if (msg) toast(msg); }
 $("#eye-btn").onclick = () => setPref("hide", !state.prefs.hide, !state.prefs.hide ? "Amounts hidden" : "Amounts shown");
 $("#dr-hide").onclick = () => setPref("hide", !state.prefs.hide);
 $("#dr-theme").onclick = () => { const order = ["system","light","dark"]; setPref("theme", order[(order.indexOf(state.prefs.theme)+1)%3]); };
+$("#dr-look")?.addEventListener("click", () => { const next = state.prefs.look === "obsidian" ? "classic" : "obsidian"; setPref("look", next, `Switched to ${next === "obsidian" ? "Obsidian Neo" : "Classic Paper"}`); });
 
 /* ---------- drawer with drag ---------- */
 const drawer = $("#drawer"), scrim = $("#scrim");
@@ -2346,6 +2418,7 @@ function renderSettings(){
   const pr = state.prefs;
   if (document.activeElement !== $("#st-name")) $("#st-name").value = state.name || "";
   $("#st-emoji").innerHTML = EMOJIS.map(e=>`<button type="button" data-emoji="${e}" aria-label="Use ${e}" aria-pressed="${e===pr.emoji}">${e}</button>`).join("");
+  if ($("#st-look")) syncSeg("st-look", pr.look === "obsidian" ? "obsidian" : "classic");
   syncSeg("st-theme", pr.theme); syncSeg("st-size", pr.size);
   $("#st-accent").innerHTML = Object.entries(ACCENTS).map(([k,a])=>`<button type="button" data-accent="${k}" style="--sw:${isDark()?a.d:a.l}" aria-label="${a.name}" aria-pressed="${k===pr.accent}"></button>`).join("");
   $("#st-hide").setAttribute("aria-checked", String(pr.hide));
@@ -2358,6 +2431,7 @@ function renderSettings(){
 function openSettings(){ renderSettings(); openSheet($("#d-settings")); }
 $("#st-name").onchange = () => { const v = $("#st-name").value.trim(); if (!v) { $("#st-name").value = state.name; return; } state.name = v; save(); render(); };
 $("#st-emoji").onclick = e => { const b = e.target.closest("[data-emoji]"); if (b) setPref("emoji", b.dataset.emoji); };
+$("#st-look")?.addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (b) setPref("look", b.dataset.v); });
 $("#st-theme").onclick = e => { const b = e.target.closest("[data-v]"); if (b) setPref("theme", b.dataset.v); };
 $("#st-size").onclick = e => { const b = e.target.closest("[data-v]"); if (b) setPref("size", b.dataset.v); };
 $("#st-accent").onclick = e => { const b = e.target.closest("[data-accent]"); if (b) setPref("accent", b.dataset.accent); };
@@ -2428,8 +2502,8 @@ async function downloadTextFile(filename, data, mime, label){
     catch { toast("Couldn’t save the file on this device."); }
   }
 }
-/* ---------- Phase 2: PH Bank & E-Wallet CSV Importer ---------- */
-let ciParsed = null, ciItems = [];
+/* ---------- Phase 2: PH Bank & E-Wallet CSV Importer (+ Pitaka v1 round-trip) ---------- */
+let ciParsed = null, ciItems = [], ciMissingAccts = [];
 function ciFillColSelect(sel, headers, selected){
   sel.innerHTML = `<option value="-1">None</option>` + headers.map((h, i) => `<option value="${i}"${i===selected?" selected":""}>${esc(h || ("Col " + (i+1)))}</option>`).join("");
 }
@@ -2446,17 +2520,53 @@ function ciReadMapping(){
 }
 function ciRenderPreview(){
   if (!ciParsed) return;
-  const acctId = $("#ci-acct").value;
+  const isPitaka = ciParsed.preset?.preset === "Pitaka";
   const validCats = state.categories.map(c => c.name);
-  ciItems = mapCsvRows(ciParsed.rows, ciParsed.headers, ciReadMapping(), acctId, state.txns, validCats);
+  if ($("#ci-acct-wrap")) $("#ci-acct-wrap").hidden = isPitaka;
+  if ($("#ci-map-wrap")) $("#ci-map-wrap").hidden = isPitaka;
+  if ($("#ci-pitaka-note")) $("#ci-pitaka-note").hidden = !isPitaka;
+
+  if (isPitaka){
+    const res = mapPitakaCsvRows(ciParsed.rows, ciParsed.headers, state.accounts, state.txns, validCats);
+    ciItems = res.rows;
+    ciMissingAccts = res.missingAccounts;
+    const parts = [];
+    if (res.counts.expense) parts.push(`${res.counts.expense} expense`);
+    if (res.counts.income) parts.push(`${res.counts.income} income`);
+    if (res.counts.transfer) parts.push(`${res.counts.transfer} transfer`);
+    if (res.counts.adjust) parts.push(`${res.counts.adjust} balance/adjust`);
+    const acctNote = ciMissingAccts.length
+      ? `<br>Will auto-create <b>${ciMissingAccts.length}</b> account${ciMissingAccts.length===1?"":"s"}: ${esc(ciMissingAccts.map(a => `${a.name} (${a.currency})`).join(", "))}`
+      : "";
+    if ($("#ci-pitaka-note")){
+      $("#ci-pitaka-note").innerHTML = `Pitaka CSV keeps all types across accounts${parts.length?` (${esc(parts.join(", "))})`:""}.${acctNote}`;
+    }
+  } else {
+    ciMissingAccts = [];
+    const acctId = $("#ci-acct").value;
+    ciItems = mapCsvRows(ciParsed.rows, ciParsed.headers, ciReadMapping(), acctId, state.txns, validCats);
+  }
   const dupCount = ciItems.filter(x => x.dup).length;
   const newCount = ciItems.length - dupCount;
   $("#ci-summary").textContent = ciItems.length ? `${newCount} new · ${dupCount} duplicate${dupCount===1?"":"s"} skipped` : "No valid transaction rows found. Check the column mapping above.";
-  $("#ci-list").innerHTML = ciItems.slice(0, 300).map((it, i) => `<label class="ci-row${it.dup?" dup":""}">
-    <input type="checkbox" data-ciidx="${i}"${it.selected?" checked":""}>
-    <span class="body"><span class="t" style="display:block">${esc(it.note || it.category)}</span><span class="s" style="display:block">${esc(it.date)} · ${esc(it.category)}${it.dup?" · duplicate":""}</span></span>
-    <span class="amt ${it.type==="income"?"pos":""}">${it.type==="income"?"+":"−"}${esc(peso(it.amount))}</span>
-  </label>`).join("") + (ciItems.length > 300 ? `<div class="ci-row"><span class="s">and ${ciItems.length - 300} more rows…</span></div>` : "");
+  $("#ci-list").innerHTML = ciItems.slice(0, 300).map((it, i) => {
+    const isPos = it.type === "income" || (it.type === "adjust" && it.amount > 0);
+    const isTr = it.type === "transfer";
+    const sign = isTr ? "⇄ " : isPos ? "+" : "−";
+    const amtCls = isPos ? "pos" : "";
+    const curTag = it.fromName || it.toName
+      ? (isTr ? `${it.fromName || "?"} → ${it.toName || "?"}` : (it.fromName || it.toName || ""))
+      : (it.category || it.type);
+    const subParts = [it.date, it.category || (it.opening ? "Opening balance" : it.type)];
+    if (isPitaka && curTag) subParts.push(curTag);
+    if (it.dup) subParts.push("duplicate");
+    const sym = it.currency === "USD" ? "$" : "₱";
+    return `<label class="ci-row${it.dup?" dup":""}">
+      <input type="checkbox" data-ciidx="${i}"${it.selected?" checked":""}>
+      <span class="body"><span class="t" style="display:block">${esc(it.note || it.category || (it.opening ? "Opening balance" : it.type))}</span><span class="s" style="display:block">${esc(subParts.join(" · "))}</span></span>
+      <span class="amt ${amtCls}">${sign}${esc(formatMoney(Math.abs(it.amount), 2, false, sym))}</span>
+    </label>`;
+  }).join("") + (ciItems.length > 300 ? `<div class="ci-row"><span class="s">and ${ciItems.length - 300} more rows…</span></div>` : "");
   ciUpdateBtn();
 }
 function ciUpdateBtn(){
@@ -2465,8 +2575,11 @@ function ciUpdateBtn(){
   $("#ci-go").textContent = `Import ${n} record${n===1?"":"s"}`;
 }
 $("#st-import-csv-btn")?.addEventListener("click", () => {
-  ciParsed = null; ciItems = [];
+  ciParsed = null; ciItems = []; ciMissingAccts = [];
   $("#ci-body").hidden = true; $("#ci-preset").hidden = true; $("#ci-err").textContent = "";
+  if ($("#ci-pitaka-note")) $("#ci-pitaka-note").hidden = true;
+  if ($("#ci-acct-wrap")) $("#ci-acct-wrap").hidden = false;
+  if ($("#ci-map-wrap")) $("#ci-map-wrap").hidden = false;
   $("#ci-go").disabled = true; $("#ci-go").textContent = "Import 0 records";
   $("#ci-acct").innerHTML = acctOptions(firstSpendable()?.id || state.accounts[0]?.id);
   openSheet($("#d-csvimport"), true);
@@ -2506,13 +2619,36 @@ $("#ci-form")?.addEventListener("submit", e => {
   if (!picks.length) return;
   const before = snapshot();
   const baseTs = Date.now();
+  const idMap = new Map();
+  let createdCount = 0;
+  if (ciMissingAccts.length){
+    const usedIds = new Set();
+    picks.forEach(it => { if (it.from) usedIds.add(it.from); if (it.to) usedIds.add(it.to); });
+    ciMissingAccts.forEach(ma => {
+      if (!usedIds.has(ma.id)) return;
+      const realId = uid();
+      idMap.set(ma.id, realId);
+      const acct = { id: realId, name: ma.name, kind: KIND[ma.kind] ? ma.kind : "wallet", currency: ma.currency === "USD" ? "USD" : "PHP", color: COLORS[state.accounts.length % COLORS.length] };
+      if (acct.kind === "savings" || acct.kind === "td") acct.taxed = true;
+      if (acct.kind === "mp2") acct.payout = "compound";
+      state.accounts.push(acct);
+      createdCount++;
+    });
+  }
+  const mapAcctId = id => (id && idMap.has(id)) ? idMap.get(id) : id;
   picks.forEach((it, i) => {
-    const rec = {id:uid(), ts:baseTs+i, type:it.type, amount:it.amount, date:it.date, category:it.category, note:it.note};
-    if (it.type === "expense") rec.from = it.from; else rec.to = it.to;
+    const rec = { id: uid(), ts: baseTs + i, type: it.type, amount: it.amount, date: it.date, note: it.note || "" };
+    if (it.type === "expense" || it.type === "income") rec.category = it.category || (it.type === "income" ? "Other income" : "Other");
+    if (it.opening) rec.opening = true;
+    const f = mapAcctId(it.from), t = mapAcctId(it.to);
+    if (it.type === "expense" && f) rec.from = f;
+    else if ((it.type === "income" || it.type === "adjust") && t) rec.to = t;
+    else if (it.type === "transfer"){ if (f) rec.from = f; if (t) rec.to = t; }
     state.txns.push(rec);
   });
   save(); render(); $("#d-csvimport").close(); if ($("#d-settings")?.open) $("#d-settings").close();
-  toast(`Imported ${picks.length} record${picks.length===1?"":"s"}`, () => restore(before, "CSV import undone"));
+  const extra = createdCount ? ` & created ${createdCount} account${createdCount===1?"":"s"}` : "";
+  toast(`Imported ${picks.length} record${picks.length===1?"":"s"}${extra}`, () => restore(before, "CSV import undone"));
 });
 
 $("#st-export-csv")?.addEventListener("click", () => {
@@ -3253,6 +3389,7 @@ function toggleAutopay(acctId){
 /* ---------- hero: choose what the big number shows ---------- */
 const HERO = {
   interest:{lead:"Your money is earning", unit:"today", insight:"interest"},
+  safe:{lead:"Safe to spend today", unit:"/ day", insight:"outlook"},
   networth:{lead:"Your net worth", unit:"", insight:"networth"},
   spent:{lead:"You’ve spent this month", unit:"", insight:"spending"},
   left:{lead:"Left to spend this month", unit:"", insight:"budgets"},
@@ -3263,13 +3400,26 @@ function heroValues(){
   state.accounts.forEach(a => { net += R[a.id].value; ti += R[a.id].today; mi += R[a.id].month; if (["cash","wallet","savings"].includes(a.kind)) cash += Math.max(0,R[a.id].value); });
   const spent = monthExpenses(mk).total, b = budgetData(), {inc} = monthTotals(mk);
   const left = b.total ? b.total - b.spent : inc - spent;
-  return {interest:ti, networth:net, spent, left, cash, interestMonth:mi, leftBasis: b.total ? "budget" : "income"};
+  let safe = 0, daysLeft = lastDayOf(new Date().getFullYear(), new Date().getMonth()) - new Date().getDate() + 1, healthScore = null, healthGrade = "", healthCls = "";
+  if (typeof buildOutlookContext === "function"){
+    try {
+      const ol = buildOutlookContext(30);
+      safe = ol.forecast.safePerDay;
+      daysLeft = ol.ctx.daysLeftInMonth || daysLeft;
+      healthScore = ol.health.score;
+      healthGrade = ol.health.grade;
+      const crit = ol.warnings.filter(w => w.severity === "critical").length;
+      healthCls = crit > 0 || healthScore < 55 ? "bad" : (ol.warnings.length > 0 || healthScore < 70) ? "warn" : "";
+    } catch {}
+  }
+  return {interest:ti, safe, daysLeft, healthScore, healthGrade, healthCls, networth:net, spent, left, cash, interestMonth:mi, leftBasis: b.total ? "budget" : "income"};
 }
 TILE.earning = function(){
-  const m = state.prefs.heroMetric || "interest", v = heroValues(), H = HERO[m];
-  const big = m==="interest" ? peso(v.interest) : peso(v[m], Math.abs(v[m])>=1000?0:2);
+  const m = state.prefs.heroMetric || "interest", v = heroValues(), H = HERO[m] || HERO.interest;
+  const big = m==="interest" ? peso(v.interest) : m==="safe" ? peso(v.safe, 0) : peso(v[m], Math.abs(v[m])>=1000?0:2);
   const sub = {
     interest: v.interest>0 ? `That’s about <b>${esc(peso(v.interest*30))}</b> a month, or <b>${esc(peso(v.interest*365))}</b> a year at today’s balances, after tax.` : "Add your balances and Pitaka works out your interest every day.",
+    safe: `<b>${v.daysLeft}</b> day${v.daysLeft===1?"":"s"} left this month · after upcoming bills &amp; savings.`,
     networth: `Everything you own minus what you owe. Your money earned <b>${esc(peso(v.interestMonth))}</b> in interest this month.`,
     spent: (() => { const d = new Date().getDate(), dim = lastDayOf(new Date().getFullYear(), new Date().getMonth()); return `About <b>${esc(peso(v.spent/d,0))}</b> a day. At this pace, <b>${esc(peso(v.spent/d*dim,0))}</b> by month end.`; })(),
     left: v.leftBasis==="budget" ? `From your budgets, with ${lastDayOf(new Date().getFullYear(), new Date().getMonth()) - new Date().getDate() + 1} days to go.` : `Income this month minus spending. Set budgets for a sharper number.`,
@@ -3277,12 +3427,14 @@ TILE.earning = function(){
   }[m];
   const strip = [["networth","Net worth",v.networth,""],["interestMonth",`Interest · ${new Date().toLocaleDateString("en-PH",{month:"short"})}`,v.interestMonth,"gain"],["spent",`Spent · ${new Date().toLocaleDateString("en-PH",{month:"short"})}`,v.spent,""],["cash","Cash on hand",v.cash,""]].filter(x=>x[0]!==m).slice(0,3);
   const nextM = HERO_ORDER[(HERO_ORDER.indexOf(m)+1) % HERO_ORDER.length];
-  return `<div class="hero"><button class="hero-switch" data-hero-switch aria-label="Flip to ${esc(HERO[nextM].lead.toLowerCase())}">${icon("repeat")}<span>Switch</span></button><p class="hero-lead">${esc(H.lead)}</p>
-    <button class="hero-tap" data-insight="${H.insight}" aria-label="${esc(H.lead)}: ${esc(big)}. Show details"><span class="hero-num display" style="display:block;${m==="interest"?"":m==="left"&&v.left<0?"color:var(--neg)":"color:var(--text)"}">${esc(big)}${H.unit?`<span class="unit">${H.unit}</span>`:""}</span></button>
+  const healthPill = v.healthScore !== null ? `<button type="button" class="hero-health-pill ${v.healthCls}" data-insight="outlook" aria-label="Money health score ${v.healthScore}, grade ${v.healthGrade}. Open outlook"><i aria-hidden="true"></i>${v.healthScore} · ${esc(v.healthGrade)}</button>` : "";
+  const numCls = m==="interest" ? "is-interest" : ((m==="left" && v.left<0) || (m==="safe" && v.safe<0) || (m==="networth" && v.networth<0)) ? "is-neg" : "";
+  return `<div class="hero"><div class="hero-top"><p class="hero-lead">${esc(H.lead)}</p><div class="hero-actions">${healthPill}<button class="hero-switch" data-hero-switch aria-label="Flip to ${esc(HERO[nextM].lead.toLowerCase())}">${icon("repeat")}<span>Switch</span></button></div></div>
+    <button class="hero-tap" data-insight="${H.insight}" aria-label="${esc(H.lead)}: ${esc(big)}. Show details"><span class="hero-num display ${numCls}" style="display:block">${esc(big)}${H.unit?`<span class="unit">${H.unit}</span>`:""}</span></button>
     <p class="hero-sub">${sub}</p>
     <div class="stat-strip">${strip.map(x=>`<button class="stat" data-insight="${({networth:"networth",interestMonth:"interest",spent:"spending",cash:"networth"})[x[0]]}"><div class="k">${x[1]}</div><div class="v ${x[3]}">${esc(x[0]==="interestMonth"?peso(x[2]):pesoShort(x[2]))}</div></button>`).join("")}</div>${pulseHtml()}</div>`;
 };
-const HERO_ORDER = ["interest","networth","spent","left","cash"];
+const HERO_ORDER = ["interest","safe","networth","spent","left","cash"];
 
 /* ---------- insights: tap a tile for more ---------- */
 const TILE_INSIGHT = {earning:null, weekly:"weekly", alerts:"alerts", budgets:"budgets", spending:"spending", pace:"spending", cattrends:"spending", structure:"spending", compare:"spending", bigbuys:"spending",
@@ -3311,7 +3463,7 @@ const INSIGHT = {
       <div class="section" style="margin-top:var(--s-5)"><div class="section-h"><h2>Trends</h2></div>${catTrendsHtml(mk)}</div>
       <div class="section" style="margin-top:var(--s-5)">${TILE.bigbuys()}</div>`]; },
   cashflow(){ const mk = todayStr().slice(0,7), months = [...Array(6)].map((_,i)=>shiftMonth(mk,i-5)).reverse();
-    return ["Cash flow", `<div class="bars6">${bars6Inner(mk)}</div><div class="legend"><span><i style="background:var(--brand)"></i>Income</span><span><i style="background:var(--neg)"></i>Spending</span></div>
+    return ["Cash flow", `<div class="bars6-meta">${bars6MetaHtml(mk)}</div><div class="bars6">${bars6Inner(mk)}</div><div class="legend"><span><i style="background:var(--brand)"></i>Income</span><span><i style="background:var(--neg)"></i>Spending</span></div>
       <div class="tbl-wrap" style="margin-top:var(--s-4)"><table><thead><tr><th>Month</th><th>Income</th><th>Spent</th><th>Left</th><th>Kept</th></tr></thead><tbody>${months.map(m=>{ const t = monthTotals(m), l = t.inc-t.exp; return `<tr><td>${esc(monthName(m,false))}</td><td>${esc(pesoShort(t.inc))}</td><td>${esc(pesoShort(t.exp))}</td><td class="strong ${l<0?"neg":""}">${esc(pesoShort(l))}</td><td>${t.inc?`${(l/t.inc*100).toFixed(0)}%`:"—"}</td></tr>`; }).join("")}</tbody></table></div>`]; },
   weekly(){ const ws = weekStart(new Date()), rows = [];
     for (let w=0; w<8; w++){ const s0 = addDays(ws,-7*w), r = rangeSpend(s0, w===0?new Date():addDays(s0,6)), top = Object.entries(r.by).sort((a,b)=>b[1]-a[1])[0]; rows.push({s0, r, top}); }
@@ -3959,7 +4111,25 @@ $("#pp-edit").onclick = () => { $("#d-planpay").close(); openPlan(); };
 
 /* ---------- make more things tappable ---------- */
 const _bars6 = bars6Inner;
-bars6Inner = function(mk){ const months = [...Array(6)].map((_,i)=>shiftMonth(mk, i-5)); let k = 0; return _bars6(mk).replace(/<div class="col"/g, () => `<div class="col" data-month="${months[k++]}" role="button" tabindex="0"`); };
+bars6Inner = function(mk){
+  const months = [...Array(6)].map((_,i)=>shiftMonth(mk, i-5));
+  let k = 0;
+  return _bars6(mk).replace(/<div class="col"/g, () => {
+    const m = months[k++], t = monthTotals(m);
+    return `<div class="col${m===mk?" is-active":""}" data-month="${m}" data-inc="${t.inc}" data-exp="${t.exp}" data-mlabel="${esc(monthName(m))}" role="button" tabindex="0"`;
+  });
+};
+function updateBars6Meta(col){
+  const bars = col?.closest(".bars6");
+  const meta = bars?.previousElementSibling?.classList?.contains("bars6-meta") ? bars.previousElementSibling : null;
+  if (!meta) return;
+  const inc = Number(col.dataset.inc) || 0, exp = Number(col.dataset.exp) || 0, net = inc - exp;
+  meta.innerHTML = `<span class="b6-m">${esc(col.dataset.mlabel || col.dataset.month)}</span><span class="b6-vals"><span class="pos">+${esc(pesoShort(inc))}</span><span class="neg">−${esc(pesoShort(exp))}</span><span>${net>=0?"+":""}${esc(pesoShort(net))}</span></span>`;
+  bars.querySelectorAll(".col.is-active").forEach(el => el.classList.remove("is-active"));
+  col.classList.add("is-active");
+}
+document.addEventListener("pointerenter", e => { const c = e.target.closest?.(".bars6 .col[data-month]"); if (c) updateBars6Meta(c); }, true);
+document.addEventListener("focusin", e => { const c = e.target.closest?.(".bars6 .col[data-month]"); if (c) updateBars6Meta(c); });
 function decorate(root){
   root = root || document;
   root.querySelectorAll(".donut-legend > div:not([data-cat-open])").forEach(d => { const n = d.querySelector("span")?.textContent; if (n && n!=="Other" || catOf(n)) { d.dataset.catOpen = n; d.setAttribute("role","button"); d.tabIndex = 0; } });
@@ -4578,7 +4748,7 @@ $("#st-fx").onchange = () => setPref("fx", $("#st-fx").value);
 
 /* ---------- test hook (only with ?test in the address) ---------- */
 if (/[?&]test\b/.test(location.search)) window.__pitaka = {
-  get state(){ return state; }, set state(v){ state = v; }, compute:() => compute(), evalExpr, occDates, processRecurring, recPaid, recSkip, planProgress, normalizeMoney, ensureP17, save, render, go, migrate, defaults, todayStr, parseReceipt, upcomingForReminders, smartGuess, lockCfg: () => lockCfg(), cycleInfo, dueNow, firstSpendable, inflNow, inflSummary, sanitizeImport, uiConfirm, uiPrompt, transactionsToCsv, parseCsvText, detectBankPreset, mapCsvRows, buildCategorySplitTxns, buildKkbSplitTxns, acctCurrency, toPhp, calcPromoAlerts, recordPriceSnapshot, historicalInvestDelta, calcEmergencyRunway, calcDebtPayoff, isEncryptedEnvelope, encryptState, decryptState, calcCashflowForecast, calcFinancialWarnings, calcHealthScore, calcMultiScenarioOutlook, evaluatePurchaseImpact, wishlistSummary, calcPaydaySplit, calcSpendHeatmap, activeFreezes, calcLeakInsights, calcWhatIf, calcSinkingSummary, calcYearInReview, calcBonusAllocator, parseQuickEntry, extractTags, applyBulkAction
+  get state(){ return state; }, set state(v){ state = v; }, compute:() => compute(), evalExpr, occDates, processRecurring, recPaid, recSkip, planProgress, normalizeMoney, ensureP17, save, render, go, migrate, defaults, todayStr, parseReceipt, upcomingForReminders, smartGuess, lockCfg: () => lockCfg(), cycleInfo, dueNow, firstSpendable, inflNow, inflSummary, sanitizeImport, uiConfirm, uiPrompt, transactionsToCsv, parseCsvText, detectBankPreset, mapCsvRows, mapPitakaCsvRows, buildCategorySplitTxns, buildKkbSplitTxns, acctCurrency, toPhp, calcPromoAlerts, recordPriceSnapshot, historicalInvestDelta, calcEmergencyRunway, calcDebtPayoff, isEncryptedEnvelope, encryptState, decryptState, calcCashflowForecast, calcFinancialWarnings, calcHealthScore, calcMultiScenarioOutlook, evaluatePurchaseImpact, wishlistSummary, calcPaydaySplit, calcSpendHeatmap, activeFreezes, calcLeakInsights, calcWhatIf, calcSinkingSummary, calcYearInReview, calcBonusAllocator, parseQuickEntry, extractTags, applyBulkAction
 };
 
 /* ---------- amounts get thousands separators as you type ---------- */
@@ -5311,7 +5481,7 @@ renderActivity = function(force){
   // totals across the entire filtered list (even when paginated)
   const {count, sp, inc} = lastActStats;
   const n = afActive(), cnt = $("#af-count"); if (cnt) { cnt.hidden = !n; cnt.textContent = n; }
-  const sum = $("#af-sum"); if (sum) sum.innerHTML = count ? `${count} record${count > 1 ? "s" : ""}${sp ? ` · <span class="neg">−${esc(pesoShort(sp))}</span>` : ""}${inc ? ` · <span class="pos">+${esc(pesoShort(inc))}</span>` : ""}` : "";
+  const sum = $("#af-sum"); if (sum) sum.innerHTML = count ? `${count} record${count > 1 ? "s" : ""}${sp ? ` · <span class="neg amt">−${esc(pesoShort(sp))}</span>` : ""}${inc ? ` · <span class="pos amt">+${esc(pesoShort(inc))}</span>` : ""}` : "";
 };
 /* ---------- 6. fewer colors: color now means something ----------
    Icons and progress bars use your accent. Red = over budget or owed, amber = almost
@@ -6159,6 +6329,34 @@ function buildOutlookContext(horizonDays = olHorizon){
   return {ctx, forecast, warnings, health, scenarios, wish, meta};
 }
 
+let _svgSeq = 0;
+function healthRingSvg(score, size, toneCls){
+  const s = Math.max(0, Math.min(100, Math.round(Number(score) || 0)));
+  const r = size >= 60 ? 26 : 20;
+  const sw = size >= 60 ? 6 : 5;
+  const C = 2 * Math.PI * r;
+  const off = C * (1 - s / 100);
+  const gid = `ol-rg-${++_svgSeq}`;
+  const c1 = toneCls === "bad" ? "var(--neg)" : toneCls === "warn" ? "var(--interest)" : "var(--brand)";
+  const c2 = toneCls === "bad" ? "#FCA5A5" : toneCls === "warn" ? "#FDE047" : "#4ADE80";
+  return `<div class="ol-ring${size >= 60 ? " lg" : ""}" role="img" aria-label="Health score ${s} out of 100">
+    <svg viewBox="0 0 ${size} ${size}">
+      <defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs>
+      <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="${sw}"/>
+      <circle class="ol-ring-arc" cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="url(#${gid})" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}"/>
+    </svg>
+    <span class="ol-ring-val">${s}</span>
+  </div>`;
+}
+
+function hmDetailInner(ds, spent, level, safeCap){
+  const safe = Math.max(0, Number(safeCap) || 0);
+  const sp = Math.max(0, Number(spent) || 0);
+  const verdict = sp <= 0 ? "No-spend day!" : level === "over" ? "Over safe/day limit" : level === "warn" ? "Near safe/day limit" : safe > 0 ? `${peso(Math.max(0, safe - sp), 0)} under safe/day` : "Within plan";
+  const viewBtn = sp > 0 ? `<button type="button" class="btn sm" data-hm-go="${esc(ds)}">View</button>` : "";
+  return `<div><div class="hm-detail-t">${esc(fmtDate(ds, true))} · ${esc(peso(sp, 0))}</div><div class="hm-detail-s">${esc(verdict)}</div></div>${viewBtn}`;
+}
+
 function forecastSvg(fc){
   const pts = fc?.points || [];
   if (pts.length < 2) return "";
@@ -6167,26 +6365,60 @@ function forecastSvg(fc){
   const lo = Math.min(hasZero ? 0 : vals[0], ...vals);
   const hi = Math.max(hasZero ? 0 : vals[0], ...vals);
   const span = (hi - lo) || Math.abs(hi) * 0.1 || 1000;
-  const mn = lo - span * 0.12, mx = hi + span * 0.12;
-  const W = 600, H = 136, pX = 6, pY = 8;
-  const X = i => pX + (i / (pts.length - 1)) * (W - pX * 2);
-  const Y = v => H - pY - ((v - mn) / ((mx - mn) || 1)) * (H - pY * 2);
+  const mn = lo - span * 0.14, mx = hi + span * 0.14;
+  const W = 600, H = 162, padL = 8, padR = 70, padT = 14, padB = 14;
+  const X = i => padL + (i / (pts.length - 1)) * (W - padL - padR);
+  const Y = v => H - padB - ((v - mn) / ((mx - mn) || 1)) * (H - padT - padB);
   const line = pts.map((p, i) => (i ? "L" : "M") + X(i).toFixed(1) + "," + Y(p[1]).toFixed(1)).join("");
-  const area = `${line} L${X(pts.length - 1).toFixed(1)},${H} L${X(0).toFixed(1)},${H} Z`;
+  const area = `${line} L${X(pts.length - 1).toFixed(1)},${H - padB} L${X(0).toFixed(1)},${H - padB} Z`;
   const zeroY = Y(0);
   const strokeCol = fc.daysUntilZero !== null ? "var(--neg)" : "var(--brand)";
+  const gid = `fc-grad-${++_svgSeq}`;
+
+  let troughIdx = 0;
+  for (let i = 1; i < pts.length; i++){ if (pts[i][1] < pts[troughIdx][1]) troughIdx = i; }
+  const startVal = vals[0], endVal = vals[vals.length - 1], troughVal = pts[troughIdx][1];
+  const meta = {
+    start: { key: "start", label: "Today", date: fmtDate(pts[0][0], true), val: startVal, x: +X(0).toFixed(1), y: +Y(startVal).toFixed(1), delta: 0 },
+    trough: { key: "trough", label: "Lowest point", date: fmtDate(pts[troughIdx][0], true), val: troughVal, x: +X(troughIdx).toFixed(1), y: +Y(troughVal).toFixed(1), delta: troughVal - startVal },
+    end: { key: "end", label: `+${fc.horizonDays}d outlook`, date: fmtDate(pts[pts.length - 1][0], true), val: endVal, x: +X(pts.length - 1).toFixed(1), y: +Y(endVal).toFixed(1), delta: endVal - startVal }
+  };
+  const defKey = fc.troughBalance < 0 ? "trough" : "end";
+  const act = meta[defKey];
+  const dTxt = act.delta === 0 ? "Baseline" : `${act.delta > 0 ? "+" : ""}${pesoShort(act.delta)} vs today`;
+  const dCls = act.delta > 0 ? "pos" : act.delta < 0 ? "neg" : "";
+
+  const ticks = [mx - span * 0.08, (mx + mn) / 2, mn + span * 0.08];
+  const grid = ticks.map(v => {
+    const yy = Y(v).toFixed(1);
+    return `<line x1="${padL}" y1="${yy}" x2="${W - padR}" y2="${yy}" stroke="var(--line)" stroke-width="1" stroke-dasharray="4 4" opacity=".85"/><text x="${W - 4}" y="${(+yy + 4).toFixed(1)}" text-anchor="end" font-size="12" font-weight="600" fill="var(--text-2)" font-family="var(--font-sans)">${esc(pesoShort(v))}</text>`;
+  }).join("");
   const zeroLine = hasZero
-    ? `<line x1="${pX}" y1="${zeroY.toFixed(1)}" x2="${W - pX}" y2="${zeroY.toFixed(1)}" stroke="var(--neg)" stroke-width="1.5" stroke-dasharray="5 4" opacity=".8"/><text x="${pX + 4}" y="${Math.max(12, zeroY - 4).toFixed(1)}" font-size="11" font-weight="700" fill="var(--neg)">₱0</text>`
+    ? `<line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${W - padR}" y2="${zeroY.toFixed(1)}" stroke="var(--neg)" stroke-width="1.5" stroke-dasharray="5 4" opacity=".9"/><text x="${padL + 4}" y="${Math.max(12, zeroY - 4).toFixed(1)}" font-size="12" font-weight="700" fill="var(--neg)" font-family="var(--font-sans)">₱0</text>`
     : "";
-  return `<div class="chart-card" style="padding:10px 12px">
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:132px;display:block" role="img" aria-label="Projected liquid cash over ${fc.horizonDays} days">
-      <path d="${area}" fill="${strokeCol}" opacity=".10"/>
+
+  return `<div class="fc-card" data-fc-meta="${esc(JSON.stringify(meta))}" data-fc-stroke="${strokeCol}">
+    <div class="fc-callout">
+      <div class="fc-callout-l" data-fc-lbl>${esc(act.label)} · ${esc(act.date)}</div>
+      <div class="fc-callout-r"><b class="${act.val < 0 ? "neg" : ""}" data-fc-val>${esc(peso(act.val, 0))}</b><span class="fc-delta ${dCls}" data-fc-delta>${esc(dTxt)}</span></div>
+    </div>
+    <svg class="fc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Projected liquid cash over ${fc.horizonDays} days">
+      <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${strokeCol}" stop-opacity=".28"/><stop offset="100%" stop-color="${strokeCol}" stop-opacity="0"/></linearGradient></defs>
+      ${grid}
       ${zeroLine}
+      <path d="${area}" fill="url(#${gid})"/>
       <path d="${line}" fill="none" stroke="${strokeCol}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="${X(0).toFixed(1)}" cy="${Y(vals[0]).toFixed(1)}" r="4" fill="${strokeCol}"/>
-      <circle cx="${X(pts.length - 1).toFixed(1)}" cy="${Y(vals[vals.length - 1]).toFixed(1)}" r="4.5" fill="${strokeCol}"/>
+      <line class="fc-crosshair" x1="${act.x}" y1="${padT}" x2="${act.x}" y2="${H - padB}" stroke="${strokeCol}" stroke-width="1.2" stroke-dasharray="3 3" opacity=".75"/>
+      <circle cx="${meta.start.x}" cy="${meta.start.y}" r="3.5" fill="${strokeCol}" opacity=".7"/>
+      <circle cx="${meta.end.x}" cy="${meta.end.y}" r="3.5" fill="${strokeCol}" opacity=".7"/>
+      <circle class="fc-halo" cx="${act.x}" cy="${act.y}" r="9" fill="${strokeCol}" opacity=".2"/>
+      <circle class="fc-dot" cx="${act.x}" cy="${act.y}" r="4.8" fill="${strokeCol}" stroke="var(--surface)" stroke-width="2"/>
     </svg>
-    <div class="it-axis"><span>Today (${esc(pesoShort(fc.startLiquid))})</span><span>Low: ${esc(pesoShort(fc.troughBalance))}</span><span>+${fc.horizonDays}d (${esc(pesoShort(fc.endBalance))})</span></div>
+    <div class="fc-pills" role="group" aria-label="Forecast milestones">
+      <button type="button" class="fc-pill" data-fc-pt="start" aria-pressed="${defKey === "start"}"><span>Today</span>${esc(pesoShort(startVal))}</button>
+      <button type="button" class="fc-pill" data-fc-pt="trough" aria-pressed="${defKey === "trough"}"><span>Lowest</span>${esc(pesoShort(troughVal))}</button>
+      <button type="button" class="fc-pill" data-fc-pt="end" aria-pressed="${defKey === "end"}"><span>+${fc.horizonDays}d</span>${esc(pesoShort(endVal))}</button>
+    </div>
   </div>`;
 }
 
@@ -6203,7 +6435,7 @@ function outlookCardHtml(){
   return `<button type="button" class="outlook-card ${cls}" data-insight="outlook">
     <div class="ol-top">
       <div class="ol-score-wrap">
-        <div class="ol-score" aria-label="Health score ${health.score} out of 100">${health.score}</div>
+        ${healthRingSvg(health.score, 52, cls)}
         <div>
           <div class="ol-grade">${esc(health.grade)} · ${esc(health.label)}</div>
           <div class="ol-sub">${warnings.length ? `${warnings.length} warning${warnings.length === 1 ? "" : "s"}${critCount ? ` (${critCount} critical)` : ""}` : "All clear"}${wishBadge}</div>
@@ -6305,8 +6537,11 @@ INSIGHT.outlook = function(){
     : `<p class="hint">Nothing parked right now. Tap <b>Park 48h</b> when a warning triggers on a new expense.</p>`;
 
   const hm = calcSpendHeatmap({ txns: state.txns, mk: todayMk, safePerDay: forecast.safePerDay, todayStr: todayStr(), txnPhpAmt });
+  const todayCell = hm.days.find(d => d.isToday) || hm.days[hm.days.length - 1] || { ds: todayStr(), spent: 0, level: "none" };
   const hmCells = Array.from({ length: hm.firstDow }, () => `<span class="hm-cell pad" aria-hidden="true"></span>`).join("")
-    + hm.days.map(d => `<span class="hm-cell ${d.level}${d.isToday ? " today" : ""}" title="${esc(d.ds)}: ${esc(peso(d.spent, 0))}">${d.day}</span>`).join("");
+    + hm.days.map(d => d.level === "future"
+      ? `<span class="hm-cell future" aria-hidden="true">${d.day}</span>`
+      : `<button type="button" class="hm-cell ${d.level}${d.isToday ? " today is-sel" : ""}" data-hm-day="${esc(d.ds)}" data-hm-spent="${d.spent}" data-hm-level="${d.level}" aria-label="${esc(fmtDate(d.ds, true))}: ${esc(peso(d.spent, 0))}">${d.day}</button>`).join("");
 
   const frzActiveHtml = activeFrz.length
     ? `<div class="frz-chips">${activeFrz.map(f => `<span class="frz-pill">${esc(f.category)} frozen until ${esc(fmtDate(f.until, true))}<button type="button" data-unfreeze="${esc(f.id)}" aria-label="Remove ${esc(f.category)} freeze">${icon("x", 13)}</button></span>`).join("")}</div>`
@@ -6332,7 +6567,7 @@ INSIGHT.outlook = function(){
     <div class="outlook-card ${scoreCls}" style="cursor:default">
       <div class="ol-top">
         <div class="ol-score-wrap">
-          <div class="ol-score">${health.score}</div>
+          ${healthRingSvg(health.score, 64, scoreCls)}
           <div><div class="ol-grade">${esc(health.grade)} · ${esc(health.label)}</div><div class="ol-sub">Out of 100 across 5 habits</div></div>
         </div>
         <div class="ol-head-acts">
@@ -6351,8 +6586,9 @@ INSIGHT.outlook = function(){
 
     <div class="section" style="margin-top:var(--s-5)">
       <div class="section-h"><h2>No-spend calendar &amp; freezes</h2></div>
+      <div class="hm-detail" id="hm-detail" data-hm-safe="${Number(forecast.safePerDay) || 0}" aria-live="polite">${hmDetailInner(todayCell.ds, todayCell.spent, todayCell.level, forecast.safePerDay)}</div>
       <div class="hm-head"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div>
-      <div class="hm-grid" role="img" aria-label="${esc(monthName(todayMk))} spending heatmap: ${hm.noSpendDays} no-spend days">${hmCells}</div>
+      <div class="hm-grid" role="group" aria-label="${esc(monthName(todayMk))} spending heatmap: ${hm.noSpendDays} no-spend days">${hmCells}</div>
       <div class="hm-legend">
         <span><i style="background:color-mix(in oklch,var(--brand) 22%,var(--surface))"></i>₱0</span>
         <span><i style="background:color-mix(in oklch,var(--brand) 11%,var(--surface))"></i>Under safe/day</span>
@@ -6392,6 +6628,53 @@ INSIGHT.outlook = function(){
     </div>
   `];
 };
+
+document.addEventListener("click", e => {
+  const fcBtn = e.target.closest("[data-fc-pt]");
+  if (fcBtn){
+    const card = fcBtn.closest(".fc-card");
+    if (!card) return;
+    let meta; try { meta = JSON.parse(card.dataset.fcMeta || "{}"); } catch { return; }
+    const pt = meta[fcBtn.dataset.fcPt]; if (!pt) return;
+    card.querySelectorAll("[data-fc-pt]").forEach(b => b.setAttribute("aria-pressed", String(b === fcBtn)));
+    const lbl = card.querySelector("[data-fc-lbl]");
+    const val = card.querySelector("[data-fc-val]");
+    const dlt = card.querySelector("[data-fc-delta]");
+    if (lbl) lbl.textContent = `${pt.label} · ${pt.date}`;
+    if (val){ val.textContent = peso(pt.val, 0); val.classList.toggle("neg", pt.val < 0); }
+    if (dlt){
+      dlt.textContent = pt.delta === 0 ? "Baseline" : `${pt.delta > 0 ? "+" : ""}${pesoShort(pt.delta)} vs today`;
+      dlt.className = "fc-delta" + (pt.delta > 0 ? " pos" : pt.delta < 0 ? " neg" : "");
+    }
+    const ch = card.querySelector(".fc-crosshair");
+    const halo = card.querySelector(".fc-halo");
+    const dot = card.querySelector(".fc-dot");
+    if (ch){ ch.setAttribute("x1", pt.x); ch.setAttribute("x2", pt.x); }
+    if (halo){ halo.setAttribute("cx", pt.x); halo.setAttribute("cy", pt.y); }
+    if (dot){ dot.setAttribute("cx", pt.x); dot.setAttribute("cy", pt.y); }
+    return;
+  }
+  const hmBtn = e.target.closest("button.hm-cell[data-hm-day]");
+  if (hmBtn){
+    const grid = hmBtn.closest(".hm-grid");
+    grid?.querySelectorAll(".hm-cell.is-sel").forEach(el => el.classList.remove("is-sel"));
+    hmBtn.classList.add("is-sel");
+    const det = $("#hm-detail");
+    if (det){
+      det.innerHTML = hmDetailInner(hmBtn.dataset.hmDay, Number(hmBtn.dataset.hmSpent), hmBtn.dataset.hmLevel, Number(det.dataset.hmSafe));
+    }
+    return;
+  }
+  const hmGo = e.target.closest("[data-hm-go]");
+  if (hmGo){
+    const ds = hmGo.dataset.hmGo;
+    $$("dialog[open]").forEach(d => d.close());
+    $("#f-q").value = ds;
+    if ($("#f-q-clear")) $("#f-q-clear").hidden = false;
+    go("activity");
+    renderActivity(true);
+  }
+});
 
 function addWishlistItem({name, amount, category, accountId, isMonthly}){
   if (!Array.isArray(state.wishlist)) state.wishlist = [];
